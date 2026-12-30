@@ -1,876 +1,970 @@
-/* ==========================================================================
-   BUDGETO — app logic
-   Plain vanilla JavaScript. Everything is wrapped in an IIFE so nothing
-   leaks into the global namespace. Sections:
-     1. Constants & Philippine category data
-     2. Small helpers (dates, money, DOM, escaping)
-     3. Store          -> localStorage read/write
-     4. Filters/state  -> the single source of truth for the UI
-     5. Render         -> summary, trend, breakdown, ledger
-     6. Form & validation
-     7. Events, toasts, theme, export
-   ========================================================================== */
-(function () {
-  'use strict';
+'use strict';
 
-  /* ======================== 1. CONSTANTS ======================== */
+/* Budgeto — vanilla JS, class-based. One IIFE-free module, nothing global. */
 
-  var TXN_KEY  = 'budgeto.transactions.v1';
-  var PREF_KEY = 'budgeto.prefs.v1';
+const TXN_KEY = 'budgeto.transactions.v1';
+const PREF_KEY = 'budgeto.prefs.v1';
 
-  var MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June',
-                     'July', 'August', 'September', 'October', 'November', 'December'];
-  var MONTHS_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-                     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  var DAYS_ABBR   = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS_ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-  /** Philippine-flavoured categories. `type` drives which side of the ledger they hit. */
-  var CATEGORIES = [
-    { id: 'food',      name: 'Food & Groceries',   type: 'expense', icon: 'food',      color: '#b4632a', hint: 'Ulam, rice, groceries, merienda…' },
-    { id: 'transport', name: 'Transport',          type: 'expense', icon: 'transport', color: '#1f6fb2', hint: 'Jeepney, tricycle, MRT/LRT, Grab…' },
-    { id: 'load',      name: 'Load & Mobile',      type: 'expense', icon: 'phone',     color: '#5a7d9a', hint: 'Promo load, data, Wi-Fi…' },
-    { id: 'utilities', name: 'Utilities',          type: 'expense', icon: 'bolt',      color: '#a8791f', hint: 'Meralco, Maynilad, internet…' },
-    { id: 'rent',      name: 'Rent & Housing',     type: 'expense', icon: 'home',      color: '#3f6d5b', hint: 'Upa, condo dues, gemina…' },
-    { id: 'health',    name: 'Health & Medicine',  type: 'expense', icon: 'health',    color: '#b23a48', hint: 'Pharmacy, clinic, check-up…' },
-    { id: 'education', name: 'School & Tuition',   type: 'expense', icon: 'education', color: '#6a5a95', hint: 'Tuition, projects, books…' },
-    { id: 'savings',   name: 'Savings & IP Fund',  type: 'expense', icon: 'savings',   color: '#2e7d6b', hint: 'Bank deposit, paluwagan, coins…' },
-    { id: 'other-out', name: 'Other',              type: 'expense', icon: 'dots',      color: '#7b848f', hint: 'Anything that does not fit above' },
-    { id: 'salary',    name: 'Salary',             type: 'income',  icon: 'salary',    color: '#12795a', hint: 'Take-home pay, sweldo…' },
-    { id: 'allowance', name: 'Allowance & Bonus',  type: 'income',  icon: 'allowance', color: '#0f5fa8', hint: '13th month, per diem, allowance…' },
-    { id: 'business',  name: 'Business / Side Job',type: 'income',  icon: 'business',  color: '#5e7a3a', hint: 'Online sell, freelance, tubo…' },
-    { id: 'gift',      name: 'Gift & Pasalubong',  type: 'income',  icon: 'gift',      color: '#a4553f', hint: 'Birthday money, pasalubong…' },
-    { id: 'other-in',  name: 'Other income',       type: 'income',  icon: 'dots',      color: '#7b848f', hint: 'Refund, sale of old stuff…' }
-  ];
+const CATEGORIES = [
+  { id: 'food',      name: 'Food & Groceries',    type: 'expense', icon: 'food',      color: '#b4632a', hint: 'Ulam, rice, groceries, merienda…' },
+  { id: 'transport', name: 'Transport',           type: 'expense', icon: 'transport', color: '#1f6fb2', hint: 'Jeepney, tricycle, MRT/LRT, Grab…' },
+  { id: 'load',      name: 'Load & Mobile',       type: 'expense', icon: 'phone',     color: '#5a7d9a', hint: 'Promo load, data, Wi-Fi…' },
+  { id: 'utilities', name: 'Utilities',           type: 'expense', icon: 'bolt',      color: '#a8791f', hint: 'Meralco, Maynilad, internet…' },
+  { id: 'rent',      name: 'Rent & Housing',      type: 'expense', icon: 'home',      color: '#3f6d5b', hint: 'Upa, condo dues, gemina…' },
+  { id: 'health',    name: 'Health & Medicine',   type: 'expense', icon: 'health',    color: '#b23a48', hint: 'Pharmacy, clinic, check-up…' },
+  { id: 'education', name: 'School & Tuition',    type: 'expense', icon: 'education', color: '#6a5a95', hint: 'Tuition, projects, books…' },
+  { id: 'savings',   name: 'Savings & IP Fund',   type: 'expense', icon: 'savings',   color: '#2e7d6b', hint: 'Bank deposit, paluwagan, coins…' },
+  { id: 'other-out', name: 'Other',               type: 'expense', icon: 'dots',      color: '#7b848f', hint: 'Anything that does not fit above' },
+  { id: 'salary',    name: 'Salary',              type: 'income',  icon: 'salary',    color: '#12795a', hint: 'Take-home pay, sweldo…' },
+  { id: 'allowance', name: 'Allowance & Bonus',   type: 'income',  icon: 'allowance', color: '#0f5fa8', hint: '13th month, per diem, allowance…' },
+  { id: 'business',  name: 'Business / Side Job', type: 'income',  icon: 'business',  color: '#5e7a3a', hint: 'Online sell, freelance, tubo…' },
+  { id: 'gift',      name: 'Gift & Pasalubong',   type: 'income',  icon: 'gift',      color: '#a4553f', hint: 'Birthday money, pasalubong…' },
+  { id: 'other-in',  name: 'Other income',        type: 'income',  icon: 'dots',      color: '#7b848f', hint: 'Refund, sale of old stuff…' }
+];
+const CAT_BY_ID = new Map(CATEGORIES.map(c => [c.id, c]));
+const FALLBACK_CAT = { id: 'other', name: 'Other', icon: 'dots', color: '#7b848f' };
 
-  var CAT_BY_ID = {};
-  CATEGORIES.forEach(function (c) { CAT_BY_ID[c.id] = c; });
+const $ = (sel, root) => (root || document).querySelector(sel);
+const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
-  /* ======================== 2. HELPERS ======================== */
+const esc = str => String(str == null ? '' : str)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-  var $  = function (sel, root) { return (root || document).querySelector(sel); };
-  var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+const icon = (name, cls) =>
+  `<svg class="ico ${cls || ''}" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-${name}"></use></svg>`;
 
-  /** Escape user text before it goes into innerHTML. */
-  function esc(str) {
-    return String(str == null ? '' : str)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+class Dates {
+  static iso(d) {
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + String(d.getDate()).padStart(2, '0');
   }
-
-  /** ₱1,234.56 — always 2 decimals, thousands separators, real peso sign. */
-  function peso(value) {
-    var v = Number(value) || 0;
-    var body = Math.abs(v).toLocaleString('en-US', {
-      minimumFractionDigits: 2, maximumFractionDigits: 2
-    });
-    return (v < -0.004 ? '\u2212\u20B1' : '\u20B1') + body;
-  }
-
-  /** Same but with an explicit +/− sign, used for ledger rows. */
-  function signedPeso(value, type) {
-    var body = Math.abs(value).toLocaleString('en-US', {
-      minimumFractionDigits: 2, maximumFractionDigits: 2
-    });
-    return (type === 'income' ? '+' : '\u2212') + '\u20B1' + body;
-  }
-
-  /** Local (timezone-safe) yyyy-mm-dd for a Date. */
-  function isoDate(d) {
-    var m = String(d.getMonth() + 1).padStart(2, '0');
-    var day = String(d.getDate()).padStart(2, '0');
-    return d.getFullYear() + '-' + m + '-' + day;
-  }
-  function todayISO() { return isoDate(new Date()); }
-
-  /** Parse 'yyyy-mm-dd' as a LOCAL date (never shifted by UTC). */
-  function parseISO(iso) {
-    var p = String(iso || '').split('-');
+  static today() { return Dates.iso(new Date()); }
+  static parse(iso) {
+    const p = String(iso || '').split('-');
     return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) || 1);
   }
-  function monthKey(iso) { return String(iso || '').slice(0, 7); }
-  function monthKeyOf(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
-
-  /** '2026-12' -> 'December 2026' */
-  function monthLabel(key) {
+  static monthKey(iso) { return String(iso || '').slice(0, 7); }
+  static monthKeyOf(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+  static label(key) {
     if (key === 'all') return 'All time';
-    var p = key.split('-');
+    const p = key.split('-');
     return MONTHS_FULL[Number(p[1]) - 1] + ' ' + p[0];
   }
-  /** '2026-12' -> 'Dec 2026' */
-  function monthLabelShort(key) {
+  static labelShort(key) {
     if (key === 'all') return 'All time';
-    var p = key.split('-');
+    const p = key.split('-');
     return MONTHS_ABBR[Number(p[1]) - 1] + ' ' + p[0];
   }
-  function shiftMonth(key, delta) {
-    var p = key.split('-');
-    var d = new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1);
-    return monthKeyOf(d);
+  static shift(key, delta) {
+    const p = key.split('-');
+    return Dates.monthKeyOf(new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1));
   }
-  /** 'Today · Fri, Dec 4' style heading for a date group. */
-  function dayHeadline(iso) {
-    var d = parseISO(iso);
-    var t = parseISO(todayISO());
-    var diff = Math.round((t - d) / 86400000);
-    var rel = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday'
-            : diff === -1 ? 'Tomorrow' : DAYS_ABBR[d.getDay()] + ',';
+  static headline(iso) {
+    const d = Dates.parse(iso);
+    const t = Dates.parse(Dates.today());
+    const diff = Math.round((t - d) / 86400000);
+    const rel = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday'
+      : diff === -1 ? 'Tomorrow' : DAYS_ABBR[d.getDay()] + ',';
     return rel + ' ' + MONTHS_ABBR[d.getMonth()] + ' ' + d.getDate() +
-           (d.getFullYear() !== t.getFullYear() ? ', ' + d.getFullYear() : '');
+      (d.getFullYear() !== t.getFullYear() ? ', ' + d.getFullYear() : '');
   }
+}
 
-  function uid() {
-    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+class Money {
+  static fmt(v) {
+    return Math.abs(Number(v) || 0).toLocaleString('en-US', {
+      minimumFractionDigits: 2, maximumFractionDigits: 2
+    });
   }
-
-  function icon(name, cls) {
-    return '<svg class="ico ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-' + name + '"></use></svg>';
+  static peso(v) {
+    const n = Number(v) || 0;
+    return (n < -0.004 ? '\u2212\u20B1' : '\u20B1') + Money.fmt(n);
   }
-
-  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  /** Tween a money value in an element for a bit of life on every re-render. */
-  function animateMoney(el, target) {
-    if (!el) return;
-    var from = el._shown || 0;
-    el._val = target;
-    cancelAnimationFrame(el._raf);
-    if (reduceMotion || from === target) { el._shown = target; el.textContent = peso(target); return; }
-    var start = performance.now(), dur = 520;
-    (function step(now) {
-      var p = Math.min(1, (now - start) / dur);
-      var eased = 1 - Math.pow(1 - p, 3);
-      el._shown = from + (target - from) * eased;
-      el.textContent = peso(el._shown);
-      if (p < 1) el._raf = requestAnimationFrame(step);
-      else { el._shown = target; el.textContent = peso(target); }
-    })(start);
+  static signed(v, type) {
+    return (type === 'income' ? '+' : '\u2212') + '\u20B1' + Money.fmt(v);
   }
+  static round(v) { return Math.round(v * 100) / 100; }
+  static parse(raw) {
+    let s = String(raw || '').replace(/\s/g, '').replace(/^₱/, '');
+    if (s.includes(',') && !/^\d{1,3}(,\d{3})+(\.\d{0,2})?$/.test(s)) return NaN;
+    s = s.replace(/,/g, '');
+    if (!/^\d*(\.\d{0,2})?$/.test(s) || s === '' || s === '.') return NaN;
+    return parseFloat(s);
+  }
+  static totals(list) {
+    let inc = 0, exp = 0;
+    for (const t of list) t.type === 'income' ? inc += t.amount : exp += t.amount;
+    inc = Money.round(inc);
+    exp = Money.round(exp);
+    return { income: inc, expense: exp, balance: Money.round(inc - exp) };
+  }
+}
 
-  /* ======================== 3. STORE ======================== */
+class Store {
+  load() {
+    let raw;
+    try { raw = localStorage.getItem(TXN_KEY); } catch { return null; }
+    if (!raw) return null;
+    let data;
+    try { data = JSON.parse(raw); } catch { data = null; }
+    const good = Array.isArray(data) ? data.filter(t =>
+      t && /^[\w-]+$/.test(t.id) && typeof t.amount === 'number' && isFinite(t.amount) && t.amount > 0 &&
+      (t.type === 'income' || t.type === 'expense') && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
+    ) : [];
+    good.forEach(t => { t.note = String(t.note || 'No description'); });
+    if (!Array.isArray(data) || good.length !== data.length) {
+      try { localStorage.setItem(TXN_KEY + '.backup', raw); } catch { /* ignore */ }
+    }
+    return good;
+  }
+  save(list) {
+    try { localStorage.setItem(TXN_KEY, JSON.stringify(list)); return true; }
+    catch { return false; }
+  }
+  loadPrefs() {
+    try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; }
+    catch { return {}; }
+  }
+  savePrefs(obj) {
+    try { localStorage.setItem(PREF_KEY, JSON.stringify(obj)); } catch { /* ignore */ }
+  }
+}
 
-  var Store = {
-    /** Read transactions from localStorage, tolerating corrupt data. */
-    load: function () {
-      var raw;
-      try { raw = localStorage.getItem(TXN_KEY); } catch (e) { return null; }
-      if (!raw) return null;
-      var data, good = [];
-      try { data = JSON.parse(raw); } catch (e) { data = null; }
-      if (Array.isArray(data)) good = data.filter(function (t) {
-        return t && /^[\w-]+$/.test(t.id) && isFinite(t.amount) && typeof t.amount === 'number' && t.amount > 0 &&
-          (t.type === 'income' || t.type === 'expense') && /^\d{4}-\d{2}-\d{2}$/.test(t.date);
-      });
-      good.forEach(function (t) { t.note = String(t.note || 'No description'); });
-      /* never silently destroy unreadable data: keep a copy */
-      if (!Array.isArray(data) || good.length !== data.length) {
-        try { localStorage.setItem(TXN_KEY + '.backup', raw); } catch (e) {}
+class Toaster {
+  constructor(stack) { this.stack = stack; }
+  show(message, kind, action) {
+    const node = document.createElement('div');
+    node.className = 'toast' + (kind === 'warn' ? ' warn' : '');
+    node.innerHTML = icon(kind === 'warn' ? 'trash' : 'check') +
+      `<span class="toast-msg">${esc(message)}</span>`;
+    if (action) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-btn';
+      btn.innerHTML = icon('undo') + `<span>${esc(action.label)}</span>`;
+      btn.addEventListener('click', () => { action.run(); this.dismiss(node); });
+      node.appendChild(btn);
+    }
+    this.stack.appendChild(node);
+
+    const life = action ? 8000 : 3500;
+    let timer = window.setTimeout(() => this.dismiss(node), life);
+    const pause = () => window.clearTimeout(timer);
+    const resume = () => { pause(); timer = window.setTimeout(() => this.dismiss(node), life); };
+    node.addEventListener('mouseenter', pause);
+    node.addEventListener('mouseleave', resume);
+    node.addEventListener('focusin', pause);
+    node.addEventListener('focusout', resume);
+    while (this.stack.children.length > 3) {
+      const spare = $$('.toast', this.stack).find(n => !n.querySelector('button'));
+      (spare || this.stack.firstElementChild).remove();
+    }
+  }
+  dismiss(node) {
+    if (!node || node.dataset.leaving) return;
+    node.dataset.leaving = '1';
+    node.classList.add('is-leaving');
+    window.setTimeout(() => { if (node.isConnected) node.remove(); }, 220);
+  }
+  clear() { this.stack.textContent = ''; }
+}
+
+class ThemeManager {
+  constructor(store, toggleBtn, metas) {
+    this.store = store;
+    this.toggle = toggleBtn;
+    this.metas = metas;
+    this.toggle.addEventListener('click', () => this.toggleNow());
+  }
+  apply(theme, save) {
+    document.documentElement.dataset.theme = theme;
+    const color = theme === 'dark' ? '#0e1116' : '#f2f3f5';
+    this.metas.forEach(m => { m.content = color; });
+    this.toggle.setAttribute('aria-label',
+      theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+    if (save) {
+      const p = this.store.loadPrefs();
+      p.theme = theme;
+      this.store.savePrefs(p);
+    }
+  }
+  toggleNow() {
+    this.apply(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
+  }
+}
+
+class NavMenu {
+  constructor(root, toggle, panel, sections) {
+    this.root = root;
+    this.toggle = toggle;
+    this.links = $$('a', panel);
+    this.desktop = window.matchMedia('(min-width: 760px)');
+
+    toggle.addEventListener('click', () => this.setOpen(!root.classList.contains('is-open')));
+    this.links.forEach(link => link.addEventListener('click', () => this.setOpen(false)));
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && root.classList.contains('is-open')) {
+        this.setOpen(false);
+        toggle.focus();
       }
-      return good;
-    },
-    save: function (list) {
-      try {
-        localStorage.setItem(TXN_KEY, JSON.stringify(list));
-        return true;
-      } catch (e) {
-        toast('Storage is full or blocked — changes may not persist.', 'warn');
-        return false;
+    });
+    document.addEventListener('click', e => {
+      if (root.classList.contains('is-open') && !root.contains(e.target)) this.setOpen(false);
+    });
+    root.addEventListener('focusout', e => {
+      if (!root.contains(e.relatedTarget)) this.setOpen(false);
+    });
+    const onMql = mql => { if (mql.matches) this.setOpen(false); };
+    this.desktop.addEventListener ? this.desktop.addEventListener('change', onMql)
+                                   : this.desktop.addListener(onMql);
+
+    this.links.forEach(link => link.addEventListener('click', () => this.setActive(link.hash.slice(1))));
+    const spy = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) this.setActive(entry.target.id);
       }
-    },
-    loadPrefs: function () {
-      try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; }
-      catch (e) { return {}; }
-    },
-    savePrefs: function (obj) {
-      try { localStorage.setItem(PREF_KEY, JSON.stringify(obj)); } catch (e) { /* ignore */ }
-    }
-  };
-
-  /** First-run sample data so the dashboard is never a blank slate. */
-  function seedSampleData() {
-    var days = [0, 1, 2, 4, 6, 9, 12, 15, 22, 28, 33, 38, 47, 58, 64, 71];
-    var plan = [
-      ['expense', 1420.50, 'food',      'Groceries run at SM Hypermarket'],
-      ['expense', 285.00,  'transport', 'Grab ride to BGC'],
-      ['expense', 99.00,   'load',      'Smart 99 load promo'],
-      ['income',  12500.00,'salary',    'Half-month pay'],
-      ['expense', 3210.00, 'utilities', 'Meralco bill'],
-      ['expense', 640.00,  'food',      'Team lunch, Jollibee'],
-      ['expense', 9000.00, 'rent',      'Upa + association dues'],
-      ['expense', 2000.00, 'savings',   'Auto-deposit to savings account'],
-      ['income',  25000.00,'salary',    'Salary'],
-      ['expense', 512.75,  'health',    'Pharmacy — maintenance meds'],
-      ['income',  25000.00,'salary',    'Salary'],
-      ['expense', 120.00,  'transport', 'MRT + jeepney fare'],
-      ['expense', 9000.00, 'rent',      'Upa'],
-      ['income',  25000.00,'salary',    'Salary'],
-      ['expense', 6500.00, 'education', 'Tuition installment'],
-      ['income',  1500.00, 'gift',      'Pasalubong from Tita']
-    ];
-    var now = new Date();
-    return plan.map(function (row, i) {
-      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days[i]);
-      return {
-        id: uid(), type: row[0], amount: row[1], category: row[2],
-        note: row[3], date: isoDate(d), createdAt: d.getTime(), sample: true
-      };
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    sections.forEach(s => spy.observe(s));
+  }
+  setOpen(open) {
+    this.root.classList.toggle('is-open', open);
+    this.toggle.setAttribute('aria-expanded', String(open));
+    this.toggle.setAttribute('aria-label', open ? 'Close sections menu' : 'Open sections menu');
+  }
+  setActive(id) {
+    this.links.forEach(link => {
+      const on = link.hash === '#' + id;
+      link.classList.toggle('is-active', on);
+      if (on) link.setAttribute('aria-current', 'true');
+      else link.removeAttribute('aria-current');
     });
   }
+}
 
-  /* ======================== 4. STATE ======================== */
-
-  var prefs = Store.loadPrefs();
-  var loaded = Store.load();
-
-  var state = {
-    transactions: loaded || seedSampleData(),
-    period: monthKeyOf(new Date()),   // 'yyyy-mm' or 'all'
-    category: 'all',
-    query: '',
-    lastAdded: null                   // id of a just-added row, for the flash animation
-  };
-
-  if (!loaded) Store.save(state.transactions);
-
-  /* Cached DOM refs */
-  var el = {
-    balance: $('#balance'), periodScope: $('#period-scope'), 
-    prevMonth: $('#prev-month'), nextMonth: $('#next-month'),
-    allTime: $('#all-time-balance'), income: $('#total-income'), expense: $('#total-expense'),
-    meter: $('#meter'), meterIn: $('#meter-in'), meterOut: $('#meter-out'),
-    rate: $('#savings-rate'), trend: $('#trend'), picker: $('#period-picker'),
-    form: $('#txn-form'), amount: $('#amount'), amountErr: $('#amount-error'),
-    note: $('#note'), noteErr: $('#note-error'), date: $('#date'), category: $('#category'),
-    seg: $('#seg'), composer: $('#txn-form').closest('.composer'), flag: $('#form-flag'),
-    submitLabel: $('#submit-label'), submitBtn: $('#submit-btn'),
-    breakdown: $('#breakdown'), breakdownEmpty: $('#breakdown-empty'), insightsScope: $('#insights-scope'),
-    chips: $('#chips'), list: $('#ledger-body'), count: $('#ledger-count'),
-    ledgerTotal: $('#ledger-total'), empty: $('#ledger-empty'), emptyTitle: $('#empty-title'),
-    emptyText: $('#empty-text'), clearFilter: $('#clear-filter'), search: $('#search'),
-    toasts: $('#toast-stack'), live: $('#live-region'), statCount: $('#stat-count'),
-    statSaved: $('#stat-saved'), dialog: $('#confirm-dialog'), confirmText: $('#confirm-text')
-  };
-
-  /* ---------- derived collections ---------- */
-
-  function inPeriod(t) {
-    return state.period === 'all' || monthKey(t.date) === state.period;
+class EntryForm {
+  constructor(root) {
+    this.form = root;
+    this.amount = $('#amount', root);
+    this.amountErr = $('#amount-error');
+    this.note = $('#note', root);
+    this.noteErr = $('#note-error');
+    this.date = $('#date', root);
+    this.dateErr = $('#date-error');
+    this.category = $('#category', root);
+    this.seg = $('#seg');
+    this.composer = root.closest('.composer');
+    this.flag = $('#form-flag');
+    this.submitLabel = $('#submit-label');
   }
-  function periodTransactions() { return state.transactions.filter(inPeriod); }
-
-  function visibleTransactions() {
-    var q = state.query.trim().toLowerCase();
-    return periodTransactions().filter(function (t) {
-      if (state.category !== 'all' && t.category !== state.category) return false;
-      if (!q) return true;
-      var cat = CAT_BY_ID[t.category];
-      return t.note.toLowerCase().indexOf(q) > -1 ||
-             (cat && cat.name.toLowerCase().indexOf(q) > -1);
-    }).sort(function (a, b) {
-      if (a.date === b.date) return (b.createdAt || 0) - (a.createdAt || 0);
-      return a.date < b.date ? 1 : -1;                    // newest first
-    });
-  }
-
-  function totals(list) {
-    var inc = 0, exp = 0;
-    list.forEach(function (t) {
-      if (t.type === 'income') inc += t.amount; else exp += t.amount;
-    });
-    var c = function (n) { return Math.round(n * 100) / 100; };   // no float drift
-    return { income: c(inc), expense: c(exp), balance: c(inc - exp) };
-  }
-
-  /** Every month that actually has data, newest first. */
-  function availableMonths() {
-    var seen = {};
-    state.transactions.forEach(function (t) { seen[monthKey(t.date)] = true; });
-    return Object.keys(seen).sort().reverse();
-  }
-
-  /* ======================== 5. RENDER ======================== */
-
-  function renderAll() {
-    renderPeriodUI();
-    renderSummary();
-    renderTrend();
-    renderBreakdown();
-    renderChips();
-    renderLedger();
-    renderFooter();
-    $('#sample-bar').hidden = !state.transactions.some(function (t) { return t.sample; });
-  }
-
-  /* ---- 5a. Period label + picker ---- */
-  function renderPeriodUI() {
-    var isAll = state.period === 'all';
-    el.periodScope.textContent = isAll ? ' · all time' : ' · ' + monthLabelShort(state.period);
-    el.insightsScope.textContent = isAll ? 'All time' : monthLabelShort(state.period);
-    el.nextMonth.disabled = el.prevMonth.disabled = isAll;
-
-    var months = availableMonths();
-    var current = monthKeyOf(new Date());
-    if (months.indexOf(current) === -1) months.unshift(current);
-    if (!isAll && months.indexOf(state.period) === -1) months.push(state.period);
-    months.sort().reverse();
-
-    var html = '<option value="all"' + (isAll ? ' selected' : '') + '>All time</option>';
-    months.forEach(function (m) {
-      html += '<option value="' + m + '"' + (m === state.period ? ' selected' : '') + '>' +
-              monthLabel(m) + '</option>';
-    });
-    el.picker.innerHTML = html;
-  }
-
-  /* ---- 5b. Dashboard summary ---- */
-  function renderSummary() {
-    var list = periodTransactions();
-    var t = totals(list);
-    var all = totals(state.transactions);
-
-    animateMoney(el.balance, t.balance);
-    el.balance.classList.toggle('is-negative', t.balance < -0.004);
-    animateMoney(el.income, t.income);
-    animateMoney(el.expense, t.expense);
-    el.allTime.textContent = peso(all.balance);
-
-    /* out-vs-in meter */
-    var pctOut = t.income > 0 ? Math.min(100, t.expense / t.income * 100) : (t.expense > 0 ? 100 : 0);
-    el.meterOut.style.width = pctOut.toFixed(2) + '%';
-    el.meterIn.style.width = (t.income > 0 ? 100 - pctOut : 0).toFixed(2) + '%';
-    el.meter.setAttribute('aria-label', 'Spent ' + peso(t.expense) + ' of ' + peso(t.income) + ' income');
-
-    var rate = t.income > 0 ? Math.round(((t.income - t.expense) / t.income) * 100) : null;
-    if (rate === null) {
-      el.rate.textContent = t.expense > 0 ? 'No income logged' : '—';
-      el.rate.classList.toggle('is-bad', t.expense > 0);
-    } else {
-      el.rate.textContent = rate + '% kept';
-      el.rate.classList.toggle('is-bad', rate < 0);
-    }
-
-    var say = monthLabel(state.period) + ': balance ' + peso(t.balance) +
-      ', income ' + peso(t.income) + ', expenses ' + peso(t.expense) + '.';
-    if (el.live.textContent !== say) el.live.textContent = say;
-  }
-
-  /* ---- 5c. Six-month trend ---- */
-  function renderTrend() {
-    var endKey = monthKeyOf(new Date());
-    if (state.period !== 'all' && (state.period > endKey || state.period < shiftMonth(endKey, -5))) endKey = state.period;
-
-    var cols = [];
-    for (var i = 5; i >= 0; i--) {
-      var key = shiftMonth(endKey, -i);
-      var t = totals(state.transactions.filter(function (tk) { return monthKey(tk.date) === key; }));
-      cols.push({ key: key, income: t.income, expense: t.expense });
-    }
-
-    var max = 0;
-    cols.forEach(function (c) { max = Math.max(max, c.income, c.expense); });
-    max = max || 1;
-
-    el.trend.innerHTML = cols.map(function (c) {
-      var hIn = Math.max(c.income > 0 ? 4 : 0, (c.income / max) * 100);
-      var hOut = Math.max(c.expense > 0 ? 4 : 0, (c.expense / max) * 100);
-      var empty = c.income === 0 && c.expense === 0;
-      var active = c.key === state.period;
-      var label = monthLabelShort(c.key);
-      return '<button type="button" class="tcol' + (active ? ' is-active' : '') + (empty ? ' is-empty' : '') + '"' +
-        ' data-month="' + c.key + '"' +
-        ' aria-label="' + esc(label) + ': in ' + peso(c.income) + ', out ' + peso(c.expense) + '"' +
-        ' aria-pressed="' + active + '">' +
-        '<span class="tbars">' +
-          '<span class="tbar tbar-in"  style="height:' + hIn.toFixed(1) + '%"></span>' +
-          '<span class="tbar tbar-out" style="height:' + hOut.toFixed(1) + '%"></span>' +
-        '</span>' +
-        '<span class="tlabel">' + MONTHS_ABBR[Number(c.key.split('-')[1]) - 1] + '</span>' +
-        '</button>';
-    }).join('');
-  }
-
-  /* ---- 5d. Category breakdown ---- */
-  function renderBreakdown() {
-    var rows = {};
-    var totalOut = 0;
-    periodTransactions().forEach(function (t) {
-      if (t.type !== 'expense') return;
-      rows[t.category] = (rows[t.category] || 0) + t.amount;
-      totalOut += t.amount;
-    });
-
-    var list = Object.keys(rows).map(function (id) {
-      return { cat: CAT_BY_ID[id] || { id: id, name: 'Other', icon: 'dots', color: '#7b848f' }, value: rows[id] };
-    }).sort(function (a, b) { return b.value - a.value; });
-
-    el.breakdownEmpty.hidden = list.length > 0;
-
-    el.breakdown.innerHTML = list.map(function (r) {
-      var pct = totalOut > 0 ? (r.value / totalOut) * 100 : 0;
-      var active = state.category === r.cat.id;
-      return '<button type="button" class="bd-row' + (active ? ' is-active' : '') + '"' +
-        ' data-cat="' + r.cat.id + '" aria-pressed="' + active + '"' +
-        ' style="--c:' + r.cat.color + '">' +
-        '<span class="bd-icon">' + icon(r.cat.icon) + '</span>' +
-        '<span class="bd-mid">' +
-          '<span class="bd-name">' + esc(r.cat.name) + '</span>' +
-          '<span class="bd-track"><span class="bd-fill" style="--w:' + Math.max(pct, 1.5).toFixed(1) + '%"></span></span>' +
-        '</span>' +
-        '<span class="bd-end">' +
-          '<span class="bd-amt num">' + peso(r.value) + '</span>' +
-          '<span class="bd-pct num">' + pct.toFixed(0) + '%</span>' +
-        '</span>' +
-        '</button>';
-    }).join('');
-  }
-
-  /* ---- 5e. Category filter chips ---- */
-  function renderChips() {
-    var counts = {};
-    periodTransactions().forEach(function (t) {
-      counts[t.category] = (counts[t.category] || 0) + 1;
-    });
-    if (state.category !== 'all' && !counts[state.category]) counts[state.category] = 0;
-    var ids = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; });
-
-    var html = '<button type="button" class="chip" data-cat="all" aria-pressed="' +
-      (state.category === 'all') + '">All<span class="chip-num">' +
-      periodTransactions().length + '</span></button>';
-
-    ids.forEach(function (id) {
-      var c = CAT_BY_ID[id] || { name: 'Other', color: '#7b848f' };
-      html += '<button type="button" class="chip" data-cat="' + id + '" style="--c:' + c.color +
-        '" aria-pressed="' + (state.category === id) + '">' +
-        '<span class="chip-dot" aria-hidden="true"></span>' + esc(c.name) +
-        '<span class="chip-num">' + counts[id] + '</span></button>';
-    });
-    el.chips.innerHTML = html;
-
-    var filtering = state.category !== 'all' || state.query.trim() !== '';
-    el.clearFilter.hidden = !filtering;
-    if (filtering) {
-      var bits = [];
-      if (state.category !== 'all' && CAT_BY_ID[state.category]) bits.push(CAT_BY_ID[state.category].name);
-      if (state.query.trim()) bits.push('"' + state.query.trim() + '"');
-      el.clearFilter.innerHTML = icon('close') + '<span>Clear filter · ' + esc(bits.join(' + ')) + '</span>';
-    }
-  }
-
-  /* ---- 5f. Ledger, grouped by day ---- */
-  function renderLedger() {
-    var list = visibleTransactions();
-    var t = totals(list);
-
-    el.count.textContent = list.length;
-    el.ledgerTotal.textContent = peso(t.income - t.expense);
-    el.list.innerHTML = '';
-
-    if (!list.length) {
-      el.empty.hidden = false;
-      var nothingAtAll = state.transactions.length === 0;
-      el.emptyTitle.textContent = nothingAtAll ? 'Start your first entry' : 'Nothing matches yet';
-      el.emptyText.textContent = nothingAtAll
-        ? 'Add an income or expense with the form and it lands here, saved in this browser.'
-        : (state.category !== 'all' || state.query
-            ? 'No transactions in this period match the current filters.'
-            : 'No entries for ' + monthLabelShort(state.period) + ' yet. Use the arrows or the month picker.');
-
-      /* contextual escape-hatch button inside the empty state */
-      var stale = el.empty.querySelector('[data-empty-action]');
-      if (stale) stale.parentNode.removeChild(stale);
-      var cta = '';
-      if (!nothingAtAll && (state.category !== 'all' || state.query)) cta = 'data-clear-empty|Clear filters';
-      else if (!nothingAtAll && state.period !== 'all') cta = 'data-goto-all|Show all time';
-      if (cta) {
-        var bits = cta.split('|');
-        el.empty.insertAdjacentHTML('beforeend',
-          '<button type="button" class="ghost-btn" ' + bits[0] + ' data-empty-action>' + esc(bits[1]) + '</button>');
-      }
-      return;
-    }
-    el.empty.hidden = true;
-
-    /* group by date, newest first */
-    var groups = [], index = {};
-    list.forEach(function (txn) {
-      if (!index[txn.date]) { index[txn.date] = { date: txn.date, items: [] }; groups.push(index[txn.date]); }
-      index[txn.date].items.push(txn);
-    });
-
-    var html = groups.map(function (g) {
-      var dayNet = g.items.reduce(function (acc, x) {
-        return acc + (x.type === 'income' ? x.amount : -x.amount);
-      }, 0);
-      return '<section class="day-group">' +
-        '<h3 class="day-head"><span>' + esc(dayHeadline(g.date)) + '</span>' +
-        '<span class="day-total">' + signedPeso(dayNet, dayNet >= 0 ? 'income' : 'expense') + '</span></h3>' +
-        '<ul class="txn-list" role="list">' + g.items.map(rowHTML).join('') + '</ul>' +
-        '</section>';
-    }).join('');
-
-    el.list.innerHTML = html;
-  }
-
-  function rowHTML(txn) {
-    var c = CAT_BY_ID[txn.category] || { name: 'Other', icon: 'dots', color: '#7b848f' };
-    var isIn = txn.type === 'income';
-    return '<li class="txn' + (txn.id === state.lastAdded ? ' is-new' : '') + '" data-id="' + txn.id + '">' +
-      '<span class="txn-tile" style="--c:' + c.color + '">' + icon(c.icon) + '</span>' +
-      '<span class="txn-main">' +
-        '<span class="txn-note">' + esc(txn.note) + '</span>' +
-        '<span class="txn-meta">' + esc(c.name) + '</span>' +
-      '</span>' +
-      '<span class="txn-amt ' + (isIn ? 'in' : 'out') + '">' + signedPeso(txn.amount, txn.type) + '</span>' +
-      '<button type="button" class="txn-del" data-del="' + txn.id + '" title="Delete entry" ' +
-        'aria-label="Delete ' + esc(txn.note) + ', ' + signedPeso(txn.amount, txn.type) + '">' +
-        icon('trash') + '</button>' +
-      '</li>';
-  }
-
-  function renderFooter() {
-    el.statCount.textContent = state.transactions.length;
-    var saved = Store.loadPrefs().savedAt;
-    el.statSaved.textContent = saved ? new Date(saved).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
-  }
-
-  /* ======================== 6. FORM + VALIDATION ======================== */
-
-  function currentType() {
-    var checked = el.form.querySelector('input[name="type"]:checked');
+  type() {
+    const checked = this.form.querySelector('input[name="type"]:checked');
     return checked ? checked.value : 'expense';
   }
-
-  /** Rebuild the category <select> whenever income/expense changes. */
-  function fillCategories(preferredId) {
-    var type = currentType();
-    var opts = CATEGORIES.filter(function (c) { return c.type === type; });
-    el.category.innerHTML = opts.map(function (c) {
-      return '<option value="' + c.id + '">' + esc(c.name) + '</option>';
-    }).join('');
-    if (preferredId && opts.some(function (c) { return c.id === preferredId; })) el.category.value = preferredId;
-    if (preferredId) updateHint();
-
-    el.composer.dataset.type = type;
-    el.seg.dataset.type = type;
-    el.flag.textContent = type === 'income' ? 'Income' : 'Expense';
-    el.submitLabel.textContent = type === 'income' ? 'Add income' : 'Add expense';
+  fillCategories(preferredId) {
+    const type = this.type();
+    const opts = CATEGORIES.filter(c => c.type === type);
+    this.category.innerHTML = opts.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+    if (preferredId && opts.some(c => c.id === preferredId)) this.category.value = preferredId;
+    this.composer.dataset.type = type;
+    this.seg.dataset.type = type;
+    this.flag.textContent = type === 'income' ? 'Income' : 'Expense';
+    this.submitLabel.textContent = type === 'income' ? 'Add income' : 'Add expense';
+    this.updateHint();
   }
-
-  /** Placeholder hint that matches the chosen category. */
-  function updateHint() {
-    var c = CAT_BY_ID[el.category.value];
-    el.note.placeholder = c ? c.hint : 'What was this for?';
+  updateHint() {
+    const c = CAT_BY_ID.get(this.category.value);
+    this.note.placeholder = c ? c.hint : 'What was this for?';
   }
-
-  function setError(input, node, message) {
+  setFieldError(input, node, message) {
     node.textContent = message || '';
     input.setAttribute('aria-invalid', message ? 'true' : 'false');
   }
-
-  /** Accepts "1,234.50", "1234", " 12.5 ". Rejects anything else. */
-  function parseAmount(raw) {
-    var cleaned = String(raw || '').replace(/\s/g, '').replace(/^₱/, '');
-    if (cleaned.indexOf(',') > -1 && !/^\d{1,3}(,\d{3})+(\.\d{0,2})?$/.test(cleaned)) return NaN;   // "12,50" is not 1250
-    cleaned = cleaned.replace(/,/g, '');
-    if (!/^\d*(\.\d{0,2})?$/.test(cleaned) || cleaned === '' || cleaned === '.') return NaN;
-    return parseFloat(cleaned);
-  }
-
-  function validate() {
-    var ok = true;
-    var amount = parseAmount(el.amount.value);
-
+  validate() {
+    let ok = true;
+    const amount = Money.parse(this.amount.value);
     if (!isFinite(amount) || isNaN(amount)) {
-      setError(el.amount, el.amountErr, 'Enter a number, e.g. 250 or 1,200.50'); ok = false;
+      this.setFieldError(this.amount, this.amountErr, 'Enter a number, e.g. 250 or 1,200.50');
+      ok = false;
     } else if (amount <= 0) {
-      setError(el.amount, el.amountErr, 'Amount must be more than ₱0.00'); ok = false;
+      this.setFieldError(this.amount, this.amountErr, 'Amount must be more than ₱0.00');
+      ok = false;
     } else if (amount > 99999999) {
-      setError(el.amount, el.amountErr, 'That is too large — keep it under ₱100M'); ok = false;
+      this.setFieldError(this.amount, this.amountErr, 'That is too large — keep it under ₱100M');
+      ok = false;
     } else {
-      setError(el.amount, el.amountErr, '');
+      this.setFieldError(this.amount, this.amountErr, '');
     }
 
-    if (!el.note.value.trim()) {
-      setError(el.note, el.noteErr, 'A short description is required'); ok = false;
+    if (!this.note.value.trim()) {
+      this.setFieldError(this.note, this.noteErr, 'A short description is required');
+      ok = false;
     } else {
-      setError(el.note, el.noteErr, '');
+      this.setFieldError(this.note, this.noteErr, '');
     }
 
-    var d = el.date.value;
-    var badDate = !d || d < el.date.min || d > el.date.max;
-    setError(el.date, $('#date-error'), badDate ? 'Pick a date from 2000 to 2100' : '');
+    const d = this.date.value;
+    const badDate = !d || d < this.date.min || d > this.date.max;
+    this.setFieldError(this.date, this.dateErr, badDate ? 'Pick a date from 2000 to 2100' : '');
     if (badDate) ok = false;
     return ok;
   }
+  resetForNextEntry() {
+    this.amount.value = '';
+    this.note.value = '';
+    this.amount.focus();
+  }
+}
 
-  function addTransaction(event) {
-    event.preventDefault();
-    if (!validate()) {
-      var bad = el.form.querySelector('[aria-invalid="true"]');
-      if (bad) bad.focus();
+function seedSampleData() {
+  const days = [0, 1, 2, 4, 6, 9, 12, 15, 22, 28, 33, 38, 47, 58, 64, 71];
+  const plan = [
+    ['expense', 1420.50, 'food',      'Groceries run at SM Hypermarket'],
+    ['expense', 285.00,  'transport', 'Grab ride to BGC'],
+    ['expense', 99.00,   'load',      'Smart 99 load promo'],
+    ['income',  12500.00, 'salary',   'Half-month pay'],
+    ['expense', 3210.00, 'utilities', 'Meralco bill'],
+    ['expense', 640.00,  'food',      'Team lunch, Jollibee'],
+    ['expense', 9000.00, 'rent',      'Upa + association dues'],
+    ['expense', 2000.00, 'savings',   'Auto-deposit to savings account'],
+    ['income',  25000.00, 'salary',   'Salary'],
+    ['expense', 512.75,  'health',    'Pharmacy — maintenance meds'],
+    ['income',  25000.00, 'salary',   'Salary'],
+    ['expense', 120.00,  'transport', 'MRT + jeepney fare'],
+    ['expense', 9000.00, 'rent',      'Upa'],
+    ['income',  25000.00, 'salary',   'Salary'],
+    ['expense', 6500.00, 'education', 'Tuition installment'],
+    ['income',  1500.00, 'gift',      'Pasalubong from Tita']
+  ];
+  const now = new Date();
+  return plan.map((row, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days[i]);
+    return {
+      id: uid(), type: row[0], amount: row[1], category: row[2],
+      note: row[3], date: Dates.iso(d), createdAt: d.getTime(), sample: true
+    };
+  });
+}
+
+class WalletView {
+  constructor(handlers) {
+    this.scope = $('#period-scope');
+    this.prev = $('#prev-month');
+    this.next = $('#next-month');
+    this.picker = $('#period-picker');
+    this.balance = $('#balance');
+    this.allTime = $('#all-time-balance');
+    this.income = $('#total-income');
+    this.expense = $('#total-expense');
+    this.meter = $('#meter');
+    this.meterOut = $('#meter-out');
+    this.meterIn = $('#meter-in');
+    this.rate = $('#savings-rate');
+    this.trend = $('#trend');
+    this.pickerKey = null;
+
+    this.prev.addEventListener('click', () => handlers.onShift(-1));
+    this.next.addEventListener('click', () => handlers.onShift(1));
+    this.picker.addEventListener('change', () => handlers.onPeriod(this.picker.value));
+    this.trend.addEventListener('click', e => {
+      const col = e.target.closest('.tcol');
+      if (!col) return;
+      handlers.onPeriod(col.dataset.month);
+      const again = $(`.tcol[data-month="${col.dataset.month}"]`, this.trend);
+      if (again) again.focus({ preventScroll: true });
+    });
+  }
+  update(model, state) {
+    const isAll = state.period === 'all';
+    this.scope.textContent = isAll ? ' · all time' : ' · ' + Dates.labelShort(state.period);
+    this.prev.disabled = this.next.disabled = isAll;
+    this.setPicker(model.pickerMonths, state.period, isAll);
+
+    this.animate(this.balance, model.totals.balance);
+    this.balance.classList.toggle('is-negative', model.totals.balance < -0.004);
+    this.animate(this.income, model.totals.income);
+    this.animate(this.expense, model.totals.expense);
+    this.allTime.textContent = Money.peso(model.allBalance);
+
+    const t = model.totals;
+    const pctOut = t.income > 0 ? Math.min(100, t.expense / t.income * 100) : (t.expense > 0 ? 100 : 0);
+    this.meterOut.style.width = pctOut.toFixed(2) + '%';
+    this.meterIn.style.width = (t.income > 0 ? 100 - pctOut : 0).toFixed(2) + '%';
+    this.meter.setAttribute('aria-label', `Spent ${Money.peso(t.expense)} of ${Money.peso(t.income)} income`);
+
+    const rate = t.income > 0 ? Math.round(((t.income - t.expense) / t.income) * 100) : null;
+    if (rate === null) {
+      this.rate.textContent = t.expense > 0 ? 'No income logged' : '—';
+      this.rate.classList.toggle('is-bad', t.expense > 0);
+    } else {
+      this.rate.textContent = rate + '% kept';
+      this.rate.classList.toggle('is-bad', rate < 0);
+    }
+    this.setTrend(model, state);
+  }
+  setPicker(months, selected, isAll) {
+    const key = isAll + '|' + months.join(',');
+    if (key !== this.pickerKey) {
+      this.pickerKey = key;
+      let html = `<option value="all"${isAll ? ' selected' : ''}>All time</option>`;
+      html += months.map(m =>
+        `<option value="${m}"${m === selected ? ' selected' : ''}>${Dates.label(m)}</option>`).join('');
+      this.picker.innerHTML = html;
+    } else if (this.picker.value !== selected) {
+      this.picker.value = selected;
+    }
+  }
+  setTrend(model, state) {
+    const current = Dates.monthKeyOf(new Date());
+    const endKey = state.period !== 'all' &&
+      (state.period > current || state.period < Dates.shift(current, -5))
+      ? state.period : current;
+
+    const cols = [];
+    for (let i = 5; i >= 0; i--) {
+      const key = Dates.shift(endKey, -i);
+      const bucket = model.byMonth.get(key) || { income: 0, expense: 0 };
+      cols.push({ key, income: bucket.income, expense: bucket.expense });
+    }
+    let max = 0;
+    for (const c of cols) max = Math.max(max, c.income, c.expense);
+    max = max || 1;
+
+    this.trend.innerHTML = cols.map(c => {
+      const hIn = Math.max(c.income > 0 ? 4 : 0, (c.income / max) * 100);
+      const hOut = Math.max(c.expense > 0 ? 4 : 0, (c.expense / max) * 100);
+      const empty = c.income === 0 && c.expense === 0;
+      const active = c.key === state.period;
+      const label = Dates.labelShort(c.key);
+      return `<button type="button" class="tcol${active ? ' is-active' : ''}${empty ? ' is-empty' : ''}"` +
+        ` data-month="${c.key}" aria-pressed="${active}"` +
+        ` aria-label="${esc(label)}: in ${Money.peso(c.income)}, out ${Money.peso(c.expense)}">` +
+        '<span class="tbars">' +
+          `<span class="tbar tbar-in" style="height:${hIn.toFixed(1)}%"></span>` +
+          `<span class="tbar tbar-out" style="height:${hOut.toFixed(1)}%"></span>` +
+        '</span>' +
+        `<span class="tlabel">${MONTHS_ABBR[Number(c.key.split('-')[1]) - 1]}</span>` +
+        '</button>';
+    }).join('');
+  }
+  animate(el, target) {
+    if (!el) return;
+    const from = el._shown || 0;
+    cancelAnimationFrame(el._raf);
+    if (reduceMotion || from === target) {
+      el._shown = target;
+      el.textContent = Money.peso(target);
+      return;
+    }
+    const start = performance.now();
+    const dur = 520;
+    const step = now => {
+      const p = Math.min(1, (now - start) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el._shown = from + (target - from) * eased;
+      el.textContent = Money.peso(el._shown);
+      if (p < 1) el._raf = requestAnimationFrame(step);
+      else { el._shown = target; el.textContent = Money.peso(target); }
+    };
+    el._raf = requestAnimationFrame(step);
+  }
+}
+
+class InsightsView {
+  constructor(handlers) {
+    this.scope = $('#insights-scope');
+    this.list = $('#breakdown');
+    this.empty = $('#breakdown-empty');
+    this.list.addEventListener('click', e => {
+      const row = e.target.closest('.bd-row');
+      if (!row) return;
+      handlers.onToggleCategory(row.dataset.cat);
+      const again = $(`.bd-row[data-cat="${row.dataset.cat}"]`, this.list);
+      if (again) again.focus({ preventScroll: true });
+    });
+  }
+  update(model, state) {
+    this.scope.textContent = state.period === 'all' ? 'All time' : Dates.labelShort(state.period);
+    this.empty.hidden = model.breakdown.length > 0;
+    this.list.innerHTML = model.breakdown.map(r => {
+      const pct = model.totals.expense > 0 ? (r.value / model.totals.expense) * 100 : 0;
+      const active = state.category === r.cat.id;
+      return `<button type="button" class="bd-row${active ? ' is-active' : ''}"` +
+        ` data-cat="${r.cat.id}" aria-pressed="${active}" style="--c:${r.cat.color}">` +
+        `<span class="bd-icon">${icon(r.cat.icon)}</span>` +
+        '<span class="bd-mid">' +
+          `<span class="bd-name">${esc(r.cat.name)}</span>` +
+          `<span class="bd-track"><span class="bd-fill" style="--w:${Math.max(pct, 1.5).toFixed(1)}%"></span></span>` +
+        '</span>' +
+        '<span class="bd-end">' +
+          `<span class="bd-amt num">${Money.peso(r.value)}</span>` +
+          `<span class="bd-pct num">${pct.toFixed(0)}%</span>` +
+        '</span>' +
+        '</button>';
+    }).join('');
+  }
+}
+
+function rowHTML(txn, lastAddedId) {
+  const c = CAT_BY_ID.get(txn.category) || FALLBACK_CAT;
+  const isIn = txn.type === 'income';
+  return `<li class="txn${txn.id === lastAddedId ? ' is-new' : ''}" data-id="${txn.id}">` +
+    `<span class="txn-tile" style="--c:${c.color}">${icon(c.icon)}</span>` +
+    '<span class="txn-main">' +
+      `<span class="txn-note">${esc(txn.note)}</span>` +
+      `<span class="txn-meta">${esc(c.name)}</span>` +
+    '</span>' +
+    `<span class="txn-amt ${isIn ? 'in' : 'out'}">${Money.signed(txn.amount, txn.type)}</span>` +
+    `<button type="button" class="txn-del" data-del="${txn.id}" title="Delete entry" ` +
+      `aria-label="Delete ${esc(txn.note)}, ${Money.signed(txn.amount, txn.type)}">` +
+      `${icon('trash')}</button>` +
+    '</li>';
+}
+
+class LedgerView {
+  constructor(handlers) {
+    this.chips = $('#chips');
+    this.list = $('#ledger-body');
+    this.count = $('#ledger-count');
+    this.ledgerTotal = $('#ledger-total');
+    this.empty = $('#ledger-empty');
+    this.emptyTitle = $('#empty-title');
+    this.emptyText = $('#empty-text');
+    this.clearFilter = $('#clear-filter');
+    this.search = $('#search');
+
+    this.chips.addEventListener('click', e => {
+      const chip = e.target.closest('.chip');
+      if (!chip) return;
+      handlers.onToggleCategory(chip.dataset.cat);
+      const again = $(`.chip[data-cat="${chip.dataset.cat}"]`, this.chips);
+      if (again) again.focus({ preventScroll: true });
+    });
+    this.clearFilter.addEventListener('click', () => handlers.onClearFilters());
+    this.list.addEventListener('click', e => {
+      const del = e.target.closest('[data-del]');
+      if (del) handlers.onDelete(del.dataset.del);
+    });
+    this.empty.addEventListener('click', e => {
+      if (e.target.closest('[data-clear-empty]')) handlers.onClearFilters();
+      else if (e.target.closest('[data-goto-all]')) handlers.onShowAll();
+    });
+  }
+  update(model, state) {
+    let html = `<button type="button" class="chip" data-cat="all" aria-pressed="${state.category === 'all'}">` +
+      `<span>All</span><span class="chip-num">${model.period.length}</span></button>`;
+    for (const id of model.chipIds) {
+      const c = CAT_BY_ID.get(id) || FALLBACK_CAT;
+      html += `<button type="button" class="chip" data-cat="${id}" style="--c:${c.color}"` +
+        ` aria-pressed="${state.category === id}">` +
+        '<span class="chip-dot" aria-hidden="true"></span>' +
+        `${esc(c.name)}<span class="chip-num">${model.chipCounts[id]}</span></button>`;
+    }
+    this.chips.innerHTML = html;
+
+    const filtering = state.category !== 'all' || state.query.trim() !== '';
+    this.clearFilter.hidden = !filtering;
+    if (filtering) {
+      const bits = [];
+      if (state.category !== 'all' && CAT_BY_ID.get(state.category)) bits.push(CAT_BY_ID.get(state.category).name);
+      if (state.query.trim()) bits.push(`"${state.query.trim()}"`);
+      this.clearFilter.innerHTML = icon('close') + `<span>Clear filter · ${esc(bits.join(' + '))}</span>`;
+    }
+
+    this.count.textContent = model.visible.length;
+    this.ledgerTotal.textContent = Money.peso(model.visibleTotals.balance);
+    this.list.textContent = '';
+    this.empty.hidden = true;
+
+    if (!model.visible.length) {
+      this.empty.hidden = false;
+      const nothingAtAll = state.transactions.length === 0;
+      this.emptyTitle.textContent = nothingAtAll ? 'Start your first entry' : 'Nothing matches yet';
+      this.emptyText.textContent = nothingAtAll
+        ? 'Add an income or expense with the form and it lands here, saved in this browser.'
+        : (state.category !== 'all' || state.query
+            ? 'No transactions in this period match the current filters.'
+            : `No entries for ${state.period === 'all' ? 'any period' : Dates.labelShort(state.period)} yet. Use the arrows or the month picker.`);
+      this.empty.querySelectorAll('[data-empty-action]').forEach(b => b.remove());
+      if (!nothingAtAll && (state.category !== 'all' || state.query)) {
+        this.addEmptyAction('data-clear-empty', 'Clear filters');
+      } else if (!nothingAtAll && state.period !== 'all') {
+        this.addEmptyAction('data-goto-all', 'Show all time');
+      }
       return;
     }
 
-    var txn = {
+    const groups = new Map();
+    for (const txn of model.visible) {
+      if (!groups.has(txn.date)) groups.set(txn.date, []);
+      groups.get(txn.date).push(txn);
+    }
+    this.list.innerHTML = [...groups].map(([date, items]) => {
+      const net = Money.round(items.reduce(
+        (acc, x) => acc + (x.type === 'income' ? x.amount : -x.amount), 0));
+      return `<section class="day-group">` +
+        `<h3 class="day-head"><span>${esc(Dates.headline(date))}</span>` +
+        `<span class="day-total">${Money.signed(net, net >= 0 ? 'income' : 'expense')}</span></h3>` +
+        `<ul class="txn-list" role="list">${items.map(t => rowHTML(t, state.lastAdded)).join('')}</ul>` +
+        '</section>';
+    }).join('');
+  }
+  addEmptyAction(attr, label) {
+    this.empty.insertAdjacentHTML('beforeend',
+      `<button type="button" class="ghost-btn" ${attr} data-empty-action>${esc(label)}</button>`);
+  }
+}
+
+class BudgetoApp {
+  constructor() {
+    this.store = new Store();
+    this.toaster = new Toaster($('#toast-stack'));
+    this.prefs = this.store.loadPrefs();
+    const loaded = this.store.load();
+    this.state = {
+      transactions: loaded || seedSampleData(),
+      period: Dates.monthKeyOf(new Date()),
+      category: 'all',
+      query: '',
+      lastAdded: null
+    };
+    if (!loaded) this.store.save(this.state.transactions);
+
+    this.sampleBar = $('#sample-bar');
+    this.sampleClear = $('#sample-clear');
+    this.live = $('#live-region');
+    this.statCount = $('#stat-count');
+    this.statSaved = $('#stat-saved');
+    this.dialog = $('#confirm-dialog');
+    this.confirmText = $('#confirm-text');
+
+    this.form = new EntryForm($('#txn-form'));
+    this.theme = new ThemeManager(this.store, $('#theme-toggle'), $$('meta[name="theme-color"]'));
+    this.nav = new NavMenu(
+      $('#site-nav'), $('#nav-toggle'), $('#nav-panel'),
+      ['overview', 'add-entry', 'insights', 'ledger'].map(id => $('#' + id))
+    );
+    this.wallet = new WalletView(this.handlers());
+    this.insights = new InsightsView(this.handlers());
+    this.ledger = new LedgerView(this.handlers());
+  }
+  handlers() {
+    return {
+      onPeriod: key => { this.state.period = key; this.render(); },
+      onShift: delta => {
+        this.state.period = Dates.shift(
+          this.state.period === 'all' ? Dates.monthKeyOf(new Date()) : this.state.period, delta);
+        this.render();
+      },
+      onToggleCategory: id => {
+        this.state.category = this.state.category === id ? 'all' : id;
+        const m = this.model();
+        this.insights.update(m, this.state);
+        this.ledger.update(m, this.state);
+      },
+      onClearFilters: () => {
+        this.state.category = 'all';
+        this.state.query = '';
+        this.ledger.search.value = '';
+        const m = this.model();
+        this.insights.update(m, this.state);
+        this.ledger.update(m, this.state);
+      },
+      onShowAll: () => { this.state.period = 'all'; this.render(); },
+      onDelete: id => this.removeTransaction(id)
+    };
+  }
+  model() {
+    const s = this.state;
+    const period = [];
+    const months = new Set();
+    const byMonth = new Map();
+    const byCat = new Map();
+    const counts = {};
+    let income = 0, expense = 0, allIncome = 0, allExpense = 0;
+
+    for (const t of s.transactions) {
+      const mk = Dates.monthKey(t.date);
+      months.add(mk);
+      const isIn = t.type === 'income';
+      if (isIn) allIncome += t.amount; else allExpense += t.amount;
+      let bucket = byMonth.get(mk);
+      if (!bucket) byMonth.set(mk, bucket = { income: 0, expense: 0 });
+      bucket[isIn ? 'income' : 'expense'] += t.amount;
+      if (s.period === 'all' || mk === s.period) {
+        period.push(t);
+        if (isIn) income += t.amount;
+        else {
+          expense += t.amount;
+          byCat.set(t.category, (byCat.get(t.category) || 0) + t.amount);
+        }
+      }
+    }
+
+    const q = s.query.trim().toLowerCase();
+    const visible = period.filter(t => {
+      if (s.category !== 'all' && t.category !== s.category) return false;
+      if (!q) return true;
+      const cat = CAT_BY_ID.get(t.category);
+      return t.note.toLowerCase().includes(q) || (cat && cat.name.toLowerCase().includes(q));
+    }).sort((a, b) => {
+      if (a.date === b.date) return (b.createdAt || 0) - (a.createdAt || 0);
+      return a.date < b.date ? 1 : -1;
+    });
+
+    for (const t of period) counts[t.category] = (counts[t.category] || 0) + 1;
+    if (s.category !== 'all' && !counts[s.category]) counts[s.category] = 0;
+
+    const breakdown = [...byCat]
+      .map(([id, value]) => ({ cat: CAT_BY_ID.get(id) || FALLBACK_CAT, value }))
+      .sort((a, b) => b.value - a.value);
+
+    const monthKeys = [...months, Dates.monthKeyOf(new Date())];
+    if (s.period !== 'all') monthKeys.push(s.period);
+    const pickerMonths = [...new Set(monthKeys)].sort().reverse();
+
+    return {
+      period,
+      totals: Money.totals(period),
+      allBalance: Money.round(allIncome - allExpense),
+      visible,
+      visibleTotals: Money.totals(visible),
+      breakdown,
+      byMonth,
+      chipIds: Object.keys(counts).sort((a, b) => counts[b] - counts[a]),
+      chipCounts: counts,
+      pickerMonths
+    };
+  }
+  render() {
+    const m = this.model();
+    this.wallet.update(m, this.state);
+    this.insights.update(m, this.state);
+    this.ledger.update(m, this.state);
+    this.renderFooter();
+    this.sampleBar.hidden = !this.state.transactions.some(t => t.sample);
+    const say = Dates.label(this.state.period) +
+      `: balance ${Money.peso(m.totals.balance)}, income ${Money.peso(m.totals.income)},` +
+      ` expenses ${Money.peso(m.totals.expense)}.`;
+    if (this.live.textContent !== say) this.live.textContent = say;
+  }
+  renderFooter() {
+    this.statCount.textContent = this.state.transactions.length;
+    const saved = this.store.loadPrefs().savedAt;
+    this.statSaved.textContent = saved
+      ? new Date(saved).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+      : '—';
+  }
+  persist() {
+    if (!this.store.save(this.state.transactions)) {
+      this.toaster.show('Storage is full or blocked — changes may not persist.', 'warn');
+      return;
+    }
+    const p = this.store.loadPrefs();
+    p.savedAt = Date.now();
+    this.store.savePrefs(p);
+  }
+  addTransaction(event) {
+    event.preventDefault();
+    if (!this.form.validate()) {
+      const bad = this.form.form.querySelector('[aria-invalid="true"]');
+      if (bad) bad.focus();
+      return;
+    }
+    const txn = {
       id: uid(),
-      type: currentType(),
-      amount: Math.round(parseAmount(el.amount.value) * 100) / 100,
-      category: el.category.value,
-      date: el.date.value,
-      note: el.note.value.trim(),
+      type: this.form.type(),
+      amount: Money.round(Money.parse(this.form.amount.value)),
+      category: this.form.category.value,
+      date: this.form.date.value,
+      note: this.form.note.value.trim(),
       createdAt: Date.now()
     };
-    state.transactions.push(txn);
-    state.lastAdded = txn.id;
-    persist();
+    this.state.transactions.push(txn);
+    this.state.lastAdded = txn.id;
+    this.persist();
 
-    /* Make sure the new row is actually visible. */
-    var mk = monthKey(txn.date);
-    if (state.period !== 'all' && state.period !== mk) state.period = mk;
-    state.category = 'all';
-    state.query = '';
-    el.search.value = '';
+    const mk = Dates.monthKey(txn.date);
+    if (this.state.period !== 'all' && this.state.period !== mk) this.state.period = mk;
+    this.state.category = 'all';
+    this.state.query = '';
+    this.ledger.search.value = '';
 
-    renderAll();
-    state.lastAdded = null;              // animation class already baked into the markup
-    toast('Added ' + signedPeso(txn.amount, txn.type) + ' · ' + (CAT_BY_ID[txn.category] || {}).name);
-
-    /* Reset amount + note, keep date and category for fast repeat entry. */
-    el.amount.value = '';
-    el.note.value = '';
-    el.amount.focus();
+    this.render();
+    this.state.lastAdded = null;
+    this.toaster.show('Added ' + Money.signed(txn.amount, txn.type) + ' · ' +
+      (CAT_BY_ID.get(txn.category) || FALLBACK_CAT).name);
+    this.form.resetForNextEntry();
   }
-
-  function removeTransaction(id) {
-    var row = el.list.querySelector('[data-id="' + id + '"]');
+  removeTransaction(id) {
+    const row = this.ledger.list.querySelector(`[data-id="${id}"]`);
     if (row && row.classList.contains('is-leaving')) return;
     if (row) row.classList.add('is-leaving');
-    window.setTimeout(function () {
-      var idx = state.transactions.findIndex(function (t) { return t.id === id; });
+    window.setTimeout(() => {
+      const idx = this.state.transactions.findIndex(t => t.id === id);
       if (idx === -1) return;
-      var pos = $$('[data-del]', el.list).findIndex(function (b) { return b.dataset.del === id; });
-      var removed = state.transactions.splice(idx, 1)[0];
-      persist(); renderAll();
-      var left = $$('[data-del]', el.list);
-      (left[Math.min(pos, left.length - 1)] || el.search).focus({ preventScroll: true });
-      toast('Deleted ' + removed.note, 'warn', { label: 'Undo', action: function () { restore([removed]); } });
+      const pos = $$('[data-del]', this.ledger.list).findIndex(b => b.dataset.del === id);
+      const removed = this.state.transactions.splice(idx, 1)[0];
+      this.persist();
+      this.render();
+      const left = $$('[data-del]', this.ledger.list);
+      (left[Math.min(pos, left.length - 1)] || this.ledger.search).focus({ preventScroll: true });
+      this.toaster.show('Deleted ' + removed.note, 'warn',
+        { label: 'Undo', run: () => this.restore([removed]) });
     }, row && !reduceMotion ? 180 : 0);
   }
-
-  function restore(items) {
-    state.transactions = state.transactions.concat(items);
-    persist(); renderAll(); toast('Restored');
+  restore(items) {
+    this.state.transactions = this.state.transactions.concat(items);
+    this.persist();
+    this.render();
+    this.toaster.show('Restored');
   }
-
-  function persist() {
-    if (!Store.save(state.transactions)) return;
-    var p = Store.loadPrefs();
-    p.savedAt = Date.now();
-    Store.savePrefs(p);
-  }
-
-  /* ======================== 7. UI WIRING ======================== */
-
-  /* ---- toasts ---- */
-  function toast(message, kind, action) {
-    var node = document.createElement('div');
-    node.className = 'toast' + (kind === 'warn' ? ' warn' : '');
-    node.innerHTML = icon(kind === 'warn' ? 'trash' : 'check') + '<span class="toast-msg">' + esc(message) + '</span>';
-    if (action) {
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'toast-btn';
-      btn.innerHTML = icon('undo') + '<span>' + esc(action.label) + '</span>';
-      btn.addEventListener('click', function () { action.action(); dismiss(); });
-      node.appendChild(btn);
+  exportCSV() {
+    if (!this.state.transactions.length) {
+      this.toaster.show('Nothing to export yet', 'warn');
+      return;
     }
-    el.toasts.appendChild(node);
-
-    var life = action ? 8000 : 3500;
-    var timer = window.setTimeout(dismiss, life);
-    ['mouseenter', 'focusin'].forEach(function (n) { node.addEventListener(n, function () { window.clearTimeout(timer); }); });
-    ['mouseleave', 'focusout'].forEach(function (n) { node.addEventListener(n, function () { window.clearTimeout(timer); timer = window.setTimeout(dismiss, life); }); });
-    function dismiss() {
-      window.clearTimeout(timer);
-      node.classList.add('is-leaving');
-      window.setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 220);
-    }
-    while (el.toasts.children.length > 3) el.toasts.removeChild($$('.toast', el.toasts).filter(function (n) { return !n.querySelector('button'); })[0] || el.toasts.firstChild);
-  }
-
-  /* ---- theme ---- */
-  function setTheme(next, save) {
-    document.documentElement.dataset.theme = next;
-    if (save) { var p = Store.loadPrefs(); p.theme = next; Store.savePrefs(p); }
-    $('meta[name="theme-color"]').content = next === 'dark' ? '#0e1116' : '#f2f3f5';
-    $('#theme-toggle').setAttribute('aria-label', next === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
-  }
-
-  /* ---- CSV export ---- */
-  function exportCSV() {
-    if (!state.transactions.length) { toast('Nothing to export yet', 'warn'); return; }
-    var rows = [['Date', 'Type', 'Category', 'Amount PHP', 'Description']];
-    state.transactions.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; })
-      .forEach(function (t) {
-        var c = CAT_BY_ID[t.category] || { name: 'Other' };
+    const rows = [['Date', 'Type', 'Category', 'Amount PHP', 'Description']];
+    this.state.transactions.slice()
+      .sort((a, b) => a.date === b.date
+        ? (a.createdAt || 0) - (b.createdAt || 0)
+        : (a.date < b.date ? -1 : 1))
+      .forEach(t => {
+        const c = CAT_BY_ID.get(t.category) || FALLBACK_CAT;
         rows.push([t.date, t.type, c.name, t.amount.toFixed(2), t.note]);
       });
-    var csv = rows.map(function (r) {
-      return r.map(function (cell) { var s = String(cell).replace(/^([=+\-@\t\r])/, "'$1"); return '"' + s.replace(/"/g, '""') + '"'; }).join(',');
-    }).join('\r\n');
+    const csv = rows.map(r => r.map(cell => {
+      const s = String(cell).replace(/^([=+\-@\t\r])/, "'$1");
+      return '"' + s.replace(/"/g, '""') + '"';
+    }).join(',')).join('\r\n');
 
-    var url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
-    var a = document.createElement('a');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
     a.href = url;
-    a.download = 'budgeto-' + todayISO() + '.csv';
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    toast('CSV downloaded');
+    a.download = 'budgeto-' + Dates.today() + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.toaster.show('CSV downloaded');
   }
-
-  function clearAll() {
-    el.toasts.innerHTML = '';   // old Undo must not bring erased rows back
-    state.transactions = [];
-    state.category = 'all';
-    state.query = '';
-    el.search.value = '';
-    persist();
-    renderAll();
-    toast('All entries erased', 'warn');
+  clearAll() {
+    this.toaster.clear();
+    this.state.transactions = [];
+    this.state.category = 'all';
+    this.state.query = '';
+    this.ledger.search.value = '';
+    this.persist();
+    this.render();
+    this.toaster.show('All entries erased', 'warn');
   }
-
-  /* ---- events ---- */
-  function bind() {
-    el.form.addEventListener('submit', addTransaction);
-    el.date.addEventListener('change', function () { setError(el.date, $('#date-error'), ''); });
-    $('#sample-clear').addEventListener('click', function () {
-      var gone = state.transactions.filter(function (t) { return t.sample; });
-      state.transactions = state.transactions.filter(function (t) { return !t.sample; });
-      persist(); renderAll(); el.amount.focus();
-      toast('Samples removed', 'warn', { label: 'Undo', action: function () { restore(gone); } });
-    });
-    /* another tab changed the data: reload it instead of overwriting */
-    window.addEventListener('storage', function (e) {
-      if (e.key === TXN_KEY) { state.transactions = Store.load() || []; el.toasts.innerHTML = ''; renderAll(); }
-    });
-    var day = todayISO();
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden || day === todayISO()) return;
-      if (el.date.value === day) el.date.value = todayISO();
-      day = todayISO(); renderAll();
+  bind() {
+    this.form.form.addEventListener('submit', e => this.addTransaction(e));
+    this.form.date.addEventListener('change', () =>
+      this.form.setFieldError(this.form.date, this.form.dateErr, ''));
+    this.sampleClear.addEventListener('click', () => {
+      const gone = this.state.transactions.filter(t => t.sample);
+      this.state.transactions = this.state.transactions.filter(t => !t.sample);
+      this.persist();
+      this.render();
+      this.form.amount.focus();
+      this.toaster.show('Samples removed', 'warn', { label: 'Undo', run: () => this.restore(gone) });
     });
 
-    /* Switching expense <-> income swaps the category list (and keeps a sensible default). */
-    $$('input[name="type"]', el.form).forEach(function (radio) {
-      radio.addEventListener('change', function () {
-        var fallback = radio.value === 'income' ? 'salary' : 'food';
-        fillCategories(fallback);
-        updateHint();
-      });
+    $$('input[name="type"]', this.form.form).forEach(radio => {
+      radio.addEventListener('change', () =>
+        this.form.fillCategories(radio.value === 'income' ? 'salary' : 'food'));
     });
-
-    el.category.addEventListener('change', updateHint);
-    el.amount.addEventListener('input', function () {
-      if (el.amount.getAttribute('aria-invalid') === 'true') validate();
+    this.form.category.addEventListener('change', () => this.form.updateHint());
+    this.form.amount.addEventListener('input', () => {
+      if (this.form.amount.getAttribute('aria-invalid') === 'true') this.form.validate();
     });
-    el.note.addEventListener('input', function () {
-      if (el.note.getAttribute('aria-invalid') === 'true' && el.note.value.trim()) setError(el.note, el.noteErr, '');
-    });
-
-    /* period controls */
-    $('#prev-month').addEventListener('click', function () {
-      state.period = shiftMonth(state.period === 'all' ? monthKeyOf(new Date()) : state.period, -1);
-      renderAll();
-    });
-    $('#next-month').addEventListener('click', function () {
-      state.period = shiftMonth(state.period === 'all' ? monthKeyOf(new Date()) : state.period, 1);
-      renderAll();
-    });
-    el.picker.addEventListener('change', function () { state.period = el.picker.value; renderAll(); });
-    /* delegated clicks: trend columns, breakdown rows, chips, delete buttons */
-    function refocus(sel) { var n = $(sel); if (n) n.focus({ preventScroll: true }); }
-    document.body.addEventListener('click', function (e) {
-      if (e.target.closest('[data-goto-all]')) { state.period = 'all'; renderAll(); return; }
-      if (e.target.closest('[data-clear-empty]')) {
-        state.category = 'all'; state.query = ''; el.search.value = ''; renderAll(); return;
+    this.form.note.addEventListener('input', () => {
+      if (this.form.note.getAttribute('aria-invalid') === 'true' && this.form.note.value.trim()) {
+        this.form.setFieldError(this.form.note, this.form.noteErr, '');
       }
-
-      var monthBtn = e.target.closest('.tcol');
-      if (monthBtn) { state.period = monthBtn.dataset.month; renderAll(); refocus('.tcol[data-month="' + state.period + '"]'); return; }
-
-      var bd = e.target.closest('.bd-row');
-      if (bd) { toggleCategory(bd.dataset.cat); refocus('.bd-row[data-cat="' + bd.dataset.cat + '"]'); return; }
-
-      var chip = e.target.closest('.chip');
-      if (chip) { toggleCategory(chip.dataset.cat); refocus('.chip[data-cat="' + chip.dataset.cat + '"]'); return; }
-
-      var del = e.target.closest('[data-del]');
-      if (del) { removeTransaction(del.dataset.del); }
     });
 
-    el.clearFilter.addEventListener('click', function () {
-      state.category = 'all'; state.query = ''; el.search.value = ''; renderAll();
-    });
-
-    var searchTimer;
-    el.search.addEventListener('input', function () {
+    let searchTimer;
+    this.ledger.search.addEventListener('input', () => {
       window.clearTimeout(searchTimer);
-      searchTimer = window.setTimeout(function () { state.query = el.search.value; renderLedger(); renderChips(); }, 140);
+      searchTimer = window.setTimeout(() => {
+        this.state.query = this.ledger.search.value;
+        const m = this.model();
+        this.insights.update(m, this.state);
+        this.ledger.update(m, this.state);
+      }, 140);
     });
 
-    /* footer + dialog */
-    $('#export-btn').addEventListener('click', exportCSV);
-    $('#clear-btn').addEventListener('click', function () {
-      if (!state.transactions.length) { toast('Nothing to reset', 'warn'); return; }
-      el.confirmText.textContent = 'This deletes all ' + state.transactions.length +
+    $('#export-btn').addEventListener('click', () => this.exportCSV());
+    $('#clear-btn').addEventListener('click', () => {
+      if (!this.state.transactions.length) {
+        this.toaster.show('Nothing to reset', 'warn');
+        return;
+      }
+      this.confirmText.textContent = `This deletes all ${this.state.transactions.length}` +
         ' entries saved in this browser. It cannot be undone.';
-      if (typeof el.dialog.showModal === 'function') el.dialog.showModal();
-      else if (window.confirm(el.confirmText.textContent)) clearAll();
+      if (typeof this.dialog.showModal === 'function') this.dialog.showModal();
+      else if (window.confirm(this.confirmText.textContent)) this.clearAll();
     });
-    $('#confirm-cancel').addEventListener('click', function () { el.dialog.close(); });
-    $('#confirm-accept').addEventListener('click', function () { el.dialog.close(); clearAll(); });
-    el.dialog.addEventListener('click', function (e) { if (e.target === el.dialog) el.dialog.close(); });
+    $('#confirm-cancel').addEventListener('click', () => this.dialog.close());
+    $('#confirm-accept').addEventListener('click', () => { this.dialog.close(); this.clearAll(); });
+    this.dialog.addEventListener('click', e => { if (e.target === this.dialog) this.dialog.close(); });
 
-    /* theme toggle */
-    $('#theme-toggle').addEventListener('click', function () {
-      setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
+    window.addEventListener('storage', e => {
+      if (e.key !== TXN_KEY) return;
+      this.state.transactions = this.store.load() || [];
+      this.toaster.clear();
+      this.render();
     });
 
-    /* keyboard shortcuts: ← → change month, / focus search */
-    document.addEventListener('keydown', function (e) {
-      var tag = (document.activeElement || {}).tagName || '';
-      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;   // keep browser Back
-      if (el.dialog.open || /^(INPUT|SELECT|TEXTAREA)$/.test(tag)) return;
-      if (e.key === 'ArrowLeft')  { e.preventDefault(); el.prevMonth.click(); }
-      if (e.key === 'ArrowRight') { e.preventDefault(); el.nextMonth.click(); }
-      if (e.key === '/') { e.preventDefault(); el.search.focus(); }
-      if (e.key === 'Escape' && (state.category !== 'all' || state.query)) {
-        state.category = 'all'; state.query = ''; el.search.value = ''; renderAll();
+    let day = Dates.today();
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || day === Dates.today()) return;
+      if (this.form.date.value === day) this.form.date.value = Dates.today();
+      day = Dates.today();
+      this.render();
+    });
+
+    document.addEventListener('keydown', e => {
+      const tag = (document.activeElement || {}).tagName || '';
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (this.dialog.open || /^(INPUT|SELECT|TEXTAREA)$/.test(tag)) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); this.wallet.prev.click(); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); this.wallet.next.click(); }
+      if (e.key === '/') { e.preventDefault(); this.ledger.search.focus(); }
+      if (e.key === 'Escape' && (this.state.category !== 'all' || this.state.query)) {
+        this.state.category = 'all';
+        this.state.query = '';
+        this.ledger.search.value = '';
+        const m = this.model();
+        this.insights.update(m, this.state);
+        this.ledger.update(m, this.state);
       }
     });
   }
-
-  function toggleCategory(id) {
-    state.category = state.category === id ? 'all' : id;
-    renderBreakdown();
-    renderChips();
-    renderLedger();
+  init() {
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    this.theme.apply(this.prefs.theme || (prefersDark ? 'dark' : 'light'), false);
+    this.form.date.value = Dates.today();
+    this.form.fillCategories('food');
+    this.bind();
+    this.render();
   }
+}
 
-  /* ======================== BOOT ======================== */
-
-  function init() {
-    /* theme: saved preference wins, otherwise the OS setting */
-    var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    setTheme(prefs.theme || (prefersDark ? 'dark' : 'light'), false);
-
-    el.date.value = todayISO();
-    fillCategories('food');
-    updateHint();
-    renderAll();
-    bind();
-
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-  else init();
-})();
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => new BudgetoApp().init());
+} else {
+  new BudgetoApp().init();
+}
