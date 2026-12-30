@@ -34,10 +34,14 @@ The page gets its fonts from Google Fonts. Without internet, it uses the fonts o
 | `index.html` | The parts of the page |
 | `styles.css` | The look of the page |
 | `app.js` | The logic |
-| `.github/workflows/check.yml` | The automatic check on GitHub |
+| `.github/workflows/check.yml` | The check and website publish on GitHub |
 
-## Automatic check
+## Automatic check and website
 
 GitHub checks that the three app files exist and that `app.js` has no syntax errors. The check does not test how the app behaves.
 
-The check runs on each push and pull request. It does not run if `README.md` is the only changed file.
+The check runs on each push and pull request. After a push to the default branch passes, GitHub publishes the app to GitHub Pages.
+
+Nothing runs if `README.md` is the only changed file.
+
+To turn on the website, open **Settings**, then **Pages**. Set **Source** to **GitHub Actions**.
