@@ -710,3 +710,8 @@ input[type="date"] { font-family: var(--font-num); font-size: 14px; padding-left
 @media (forced-colors: active) { .seg-opt input:checked + span, .chip[aria-pressed="true"] { outline: 2px solid Highlight; } }
 #txn-form input[type="date"] { padding-left: 37px; min-width: 0; }
 .flow { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
+/* ---------- 19. Mobile zoom fix ---------- */
+.txn-note { display: block; }                 /* long notes now cut with … instead of widening the page */
+.period-select select { font-size: 16px; }    /* iOS zooms in on controls under 16px */
+html, body { overflow-x: clip; }              /* safety net against sideways overflow */
