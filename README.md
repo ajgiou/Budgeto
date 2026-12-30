@@ -19,6 +19,8 @@ Budgeto is a notebook for your money. It runs in your web browser and uses Phili
 4. Type an amount and a short description.
 5. Click **Add expense** or **Add income**.
 
+The menu in the header (a hamburger button on small screens) jumps between the page sections: Overview, Add entry, Insights, and Transactions.
+
 ## Where your data lives
 
 Your entries stay in your browser, on your device. Budgeto has no accounts and no server.

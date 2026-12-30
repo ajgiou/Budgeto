@@ -9,20 +9,20 @@
 
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230038a8'/><text x='16' y='23' font-size='20' font-family='monospace' fill='white' text-anchor='middle'>₱</text></svg>">
 
-<!-- Progressive-enhancement web fonts. Falls back to system stacks if offline / file:// -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@500;600&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@500;600&display=swap"></noscript>
 
-<meta name="theme-color" content="#f2f3f5">
+<meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="styles.css">
 <script>try{var t=(JSON.parse(localStorage.getItem('budgeto.prefs.v1'))||{}).theme;document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+<script src="app.js" defer></script>
 </head>
 <body>
 
-<!-- ==========================================================
-     Inline SVG icon sprite (hand-authored, no icon library)
-     ========================================================== -->
 <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
   <symbol id="ic-food" viewBox="0 0 24 24"><path d="M3.5 3.5v5.2a2.3 2.3 0 0 0 4.6 0V3.5"/><path d="M5.8 8.7V20.5"/><path d="M15.5 20.5V11"/><path d="M15.5 11c2.5 0 4-2.4 4-5.6 0-1-.5-1.9-1.4-1.9-1.6 0-2.6 2.7-2.6 7.5Z"/></symbol>
   <symbol id="ic-transport" viewBox="0 0 24 24"><path d="M4.2 16.4v-4l1.8-4.3A2 2 0 0 1 7.8 6.9h8.4a2 2 0 0 1 1.8 1.2l1.8 4.3v4"/><path d="M3.4 16.4h17.2"/><circle cx="7.4" cy="17.9" r="1.8"/><circle cx="16.6" cy="17.9" r="1.8"/><path d="M6.6 12.2h10.8"/></symbol>
@@ -52,6 +52,7 @@
   <symbol id="ic-undo" viewBox="0 0 24 24"><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H8"/><path d="M7.5 5.5 4 9l3.5 3.5"/></symbol>
   <symbol id="ic-download" viewBox="0 0 24 24"><path d="M12 3.5v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 18.5v1a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-1"/></symbol>
   <symbol id="ic-calendar" viewBox="0 0 24 24"><rect x="3.4" y="5.4" width="17.2" height="15.2" rx="2.4"/><path d="M3.4 10h17.2M8.4 3.4v4M15.6 3.4v4"/></symbol>
+  <symbol id="ic-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
 </svg>
 
 <a class="skip-link" href="#main">Skip to content</a>
@@ -65,6 +66,18 @@
         <small class="brand-sub">Philippine peso budget tracker</small>
       </span>
     </div>
+    <nav class="site-nav" id="site-nav" aria-label="Page sections">
+      <button type="button" id="nav-toggle" class="icon-btn nav-toggle" aria-expanded="false" aria-controls="nav-panel" aria-label="Open sections menu">
+        <svg class="ico nav-ico-menu" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-menu"></use></svg>
+        <svg class="ico nav-ico-close" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-close"></use></svg>
+      </button>
+      <ul class="nav-list" id="nav-panel">
+        <li><a class="nav-link" href="#overview" aria-current="true">Overview</a></li>
+        <li><a class="nav-link" href="#add-entry">Add entry</a></li>
+        <li><a class="nav-link" href="#insights">Insights</a></li>
+        <li><a class="nav-link" href="#ledger">Transactions</a></li>
+      </ul>
+    </nav>
     <div class="masthead-tools">
       <span class="currency-chip" aria-label="Currency: Philippine Peso">₱ PHP</span>
       <button type="button" id="theme-toggle" class="icon-btn" aria-label="Switch to dark theme" title="Switch theme">
@@ -78,8 +91,7 @@
 <main id="main" class="shell layout" tabindex="-1">
   <div class="sample-bar" id="sample-bar" hidden><span>You are viewing sample data.</span><button type="button" class="ghost-btn" id="sample-clear">Remove samples</button></div>
 
-  <!-- ============ WALLET / DASHBOARD SUMMARY ============ -->
-  <section class="card wallet reveal" aria-labelledby="wallet-title">
+  <section class="card wallet reveal" id="overview" aria-labelledby="wallet-title">
     <h2 id="wallet-title" class="sr-only">Balance summary</h2>
 
     <div class="wallet-main">
@@ -141,8 +153,7 @@
     </div>
   </section>
 
-  <!-- ============ ADD ENTRY ============ -->
-  <section class="card composer reveal" aria-labelledby="composer-title">
+  <section class="card composer reveal" id="add-entry" aria-labelledby="composer-title">
     <header class="card-head">
       <h2 id="composer-title" class="card-title">Add an entry</h2>
       <span class="card-flag" id="form-flag">Expense</span>
@@ -208,8 +219,7 @@
     </form>
   </section>
 
-  <!-- ============ CATEGORY BREAKDOWN ============ -->
-  <section class="card insights reveal" aria-labelledby="insights-title">
+  <section class="card insights reveal" id="insights" aria-labelledby="insights-title">
     <header class="card-head">
       <h2 id="insights-title" class="card-title">Where the money went</h2>
       <p class="card-note" id="insights-scope">This month</p>
@@ -220,8 +230,7 @@
     </p>
   </section>
 
-  <!-- ============ LEDGER ============ -->
-  <section class="card ledger reveal" aria-labelledby="ledger-title">
+  <section class="card ledger reveal" id="ledger" aria-labelledby="ledger-title">
     <header class="card-head">
       <h2 id="ledger-title" class="card-title">Transactions</h2>
       <p class="card-note"><span class="num" id="ledger-count">0</span> shown · net <strong class="num" id="ledger-total">₱0.00</strong></p>
@@ -268,28 +277,23 @@
   <p class="foot-privacy">Everything stays in this browser — <code>localStorage</code> only, no accounts, no servers.</p>
 </footer>
 
-<!-- Toasts -->
 <div id="toast-stack" class="toasts" role="status" aria-live="polite"></div>
 
-<!-- Confirm dialog -->
 <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title">
   <form method="dialog" class="dialog-body">
     <h2 id="confirm-title" class="dialog-title">Delete all entries?</h2>
     <p id="confirm-text" class="dialog-text">This removes every transaction saved in this browser. It cannot be undone.</p>
     <div class="dialog-actions">
-      <button type="button" class="ghost-btn" id="confirm-cancel">Keep my data</button>
+      <button type="submit" class="ghost-btn" id="confirm-cancel">Keep my data</button>
       <button type="button" class="submit-btn danger" id="confirm-accept">Yes, erase everything</button>
     </div>
   </form>
 </dialog>
 
-<!-- Screen-reader announcements -->
 <p id="live-region" class="sr-only" role="status" aria-live="polite"></p>
 
 <noscript>
   <p class="noscript">Budgeto needs JavaScript to add, filter and save your entries.</p>
 </noscript>
-
-<script src="app.js"></script>
 </body>
 </html>
