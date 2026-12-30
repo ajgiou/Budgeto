@@ -1,4 +1,4 @@
-name: Check
+name: Check and deploy
 
 # Skipped only when README.md is the sole change
 on:
@@ -8,6 +8,7 @@ on:
   pull_request:
     paths-ignore:
       - README.md
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,3 +22,29 @@ jobs:
         run: test -s index.html && test -s styles.css && test -s app.js
       - name: JavaScript syntax
         run: node --check app.js
+
+  deploy:
+    needs: check
+    # Publish from the default branch only, never from a pull request
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Collect site files
+        run: mkdir _site && cp index.html styles.css app.js _site/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5
