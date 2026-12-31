@@ -1,0 +1,621 @@
+diff --git a/README.md b/README.md
+index 0fb5f94..3eeb1de 100644
+--- a/README.md
++++ b/README.md
+@@ -40,7 +40,7 @@ Tick **Repeat monthly** when you add rent, salary, or any bill that comes back e
+ 
+ ## Staying on track: monthly limits
+ 
+-Every category in "Where the money went" has a small gauge button. Tap it to set a **monthly limit** for that category. The bar turns amber when you reach 80% of the limit and red when you pass it, and the row shows your spending as a percentage of the limit. Limits are kept in this browser and apply per month.
++Every category in "Where the money went" has a **Set limit** button in a month view. Tap it to set a **monthly limit** for that category. The bar turns amber when you reach 80% of the limit and red when you pass it, and the row shows your spending as a percentage of the limit. Limits are kept in this browser and apply per month.
+ 
+ ## Ipon with a plan: savings goals
+ 
+@@ -72,11 +72,11 @@ Every transaction row has a pencil button next to the trash button. Click it to
+ | **Download backup** | A JSON file made for putting your data back into Budgeto. |
+ | **Import CSV** | Read a CSV file that Budgeto's own **Export CSV** made. |
+ | **Restore backup** | Put a Budgeto backup file back in. |
+-| **Reset data** | Erase everything in this browser. Asks first. |
++| **Reset data** | Erase all entries, goals, limits, and the safety copy. Asks first. |
+ 
+ ### What goes into a backup or export
+ 
+-- The JSON backup has a `version` number (currently `1`), the export time, and every entry with its id, type, amount, category, date, description, and creation time.
++- The JSON backup has a `version` number (currently `2`), the export time, your monthly limits, your savings goals, and every entry with its id, type, amount, category, date, description, and creation time.
+ - **Sample entries never appear in a backup or a CSV export.** They are just for looking around.
+ - If you only have sample entries, Budgeto tells you there is nothing real to export yet.
+ 
+@@ -104,8 +104,6 @@ Older data (decimal pesos, schema version 1) upgrades automatically the first ti
+ 
+ If you clear the browser data, you lose your entries — so keep a **Download backup** file somewhere safe. Backup files carry a `version` number (currently `2`); older version-1 backups with decimal amounts still restore correctly.
+ 
+-The page gets its fonts from Google Fonts. Without internet, it uses the fonts on your device.
+-
+ ## Files
+ 
+ | File | Job |
+@@ -129,7 +127,7 @@ The four script files load in order and share one scope, so opening `index.html`
+ 
+ On every push and pull request, GitHub:
+ 
+-1. Checks that all six app files exist.
++1. Checks that all app files exist.
+ 2. Runs a syntax check on each script file.
+ 3. Runs the **unit tests** — money, dates, totals, migration, import, and export.
+ 4. Runs the **browser tests** — real clicks against the real page: first use, add, edit, delete, undo, restore, and the old-data migration.
+diff --git a/app.js b/app.js
+index 214dfbb..05b8be6 100644
+--- a/app.js
++++ b/app.js
+@@ -406,13 +406,13 @@ class BudgetoApp {
+   }
+   downloadBackup() {
+     const real = this.realEntries();
+-    if (!real.length) {
++    if (!real.length && !this.hasPlans()) {
+       this.toaster.show(this.state.transactions.length
+         ? 'Samples are never backed up — no real entries yet'
+         : 'Nothing to back up yet', 'warn');
+       return;
+     }
+-    const payload = buildBackupPayload(this.state.transactions, new Date().toISOString());
++    const payload = buildBackupPayload(this.state.transactions, new Date().toISOString(), this.prefs);
+     this.downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
+       'budgeto-backup-' + Dates.today() + '.json');
+     this.toaster.show('Backup downloaded — ' + real.length +
+@@ -421,7 +421,9 @@ class BudgetoApp {
+ 
+   /* ---------- import (CSV + backup JSON) ---------- */
+ 
+-  pickFile() {
++  hasPlans() { return this.goalList().length > 0 || Object.keys(this.limits()).length > 0; }
++  pickFile(accept) {
++    this.fileInput.accept = accept;
+     this.fileInput.value = '';
+     this.fileInput.click();
+   }
+@@ -448,7 +450,7 @@ class BudgetoApp {
+       label: 'Entry ' + (i + 1) + (t && t.note ? ' · ' + clip(t.note, 32) : ''),
+       raw: t
+     }));
+-    this.planImportAndShow(rows, 'json');
++    this.planImportAndShow(rows, 'json', res.plans);
+   }
+   previewCsv(text) {
+     const table = parseCSV(text);
+@@ -483,20 +485,24 @@ class BudgetoApp {
+     });
+     this.planImportAndShow(rows, 'csv');
+   }
+-  planImportAndShow(rows, source) {
++  planImportAndShow(rows, source, plans) {
+     const opts = { dayFirst: this.dayFirst };
+     this.pendingImport = planImport(rows, source, this.state.transactions, opts);
+     /* Replace removes the ledger, so it must not skip rows the ledger has. */
+     this.pendingImport.full = planImport(rows, source, [], opts).add;
++    this.pendingImport.plans = plans || { limits: {}, goals: [] };
+     this.renderImportPreview();
+   }
+   renderImportPreview() {
+-    const { add, skips, repaired, full } = this.pendingImport;
++    const { add, skips, repaired, full, plans } = this.pendingImport;
++    const newPlans = plans.goals.filter(g => !this.goalList().some(x => x.id === g.id)).length +
++      Object.keys(plans.limits).filter(k => !this.limits()[k]).length;
+     const bits = [add.length + (add.length === 1 ? ' entry ready to add' : ' entries ready to add')];
+     if (skips.length) bits.push(skips.length + ' skipped');
+     if (repaired) bits.push(repaired + (repaired === 1 ? ' category set to Other' : ' categories set to Other'));
++    if (newPlans) bits.push(newPlans + ' goals or limits to restore');
+     this.importEls.summary.textContent =
+-      (!add.length && !skips.length) ? 'Nothing importable was found in that file.'
++      (!add.length && !skips.length && !newPlans) ? 'Nothing importable was found in that file.'
+         : bits.join(' · ') + '.';
+ 
+     const MAX = 12;
+@@ -508,7 +514,7 @@ class BudgetoApp {
+     ).join('') + (skips.length > MAX ? `<div class="import-more">and ${skips.length - MAX} more…</div>` : '');
+     this.importEls.skips.hidden = !skips.length;
+ 
+-    const empty = add.length === 0;
++    const empty = add.length === 0 && !newPlans;
+     const hasSamples = this.state.transactions.some(t => t.sample);
+     this.importEls.ask.textContent = 'Add new entries, or replace everything with the ' +
+       full.length + (full.length === 1 ? ' entry' : ' entries') + ' in this file?' +
+@@ -523,11 +529,21 @@ class BudgetoApp {
+   applyImport(mode) {
+     const plan = this.pendingImport;
+     const list = plan && (mode === 'replace' ? plan.full : plan.add);
+-    if (!list || !list.length) { this.dialogImport.close(); return; }
++    if (!list || (!list.length && mode === 'replace')) { this.dialogImport.close(); return; }
+     this.dialogImport.close();
+ 
+     const hadReal = this.state.transactions.some(t => !t.sample);
+     const previous = this.state.transactions.slice();
++    const oldPlans = { limits: this.limits(), goals: this.goalList() };
++    const { limits, goals } = plan.plans;
++    /* Add keeps current limits and goals. Replace takes the ones in the file. */
++    if (mode === 'replace') {
++      if (Object.keys(limits).length) this.setPref('limits', limits);
++      if (goals.length) this.setPref('goals', goals);
++    } else {
++      this.setPref('limits', Object.assign({}, limits, oldPlans.limits));
++      this.setPref('goals', oldPlans.goals.concat(goals.filter(g => !oldPlans.goals.some(x => x.id === g.id))));
++    }
+     if (mode === 'replace') {
+       /* Safety copy of everything currently saved, in case of regret. */
+       this.store.saveBackup(this.state.transactions);
+@@ -539,7 +555,11 @@ class BudgetoApp {
+     this.state.category = 'all';
+     this.state.query = '';
+     this.ledger.search.value = '';
+-    const newest = list.reduce((a, t) => (!a || t.date > a.date ? t : a), null);
++    /* Open the newest month that has spending, so the list is not empty. */
++    const spend = list.filter(t => t.type === 'expense' && t.category !== 'savings');
++    const pool = spend.length ? spend : list;
++    const past = pool.filter(t => t.date <= Dates.today());
++    const newest = (past.length ? past : pool).reduce((a, t) => (!a || t.date > a.date ? t : a), null);
+     if (newest && this.state.period !== 'all') this.state.period = Dates.monthKey(newest.date);
+     this.persist();
+     this.render();
+@@ -548,7 +568,11 @@ class BudgetoApp {
+     this.toaster.show(mode === 'replace'
+       ? 'Replaced your entries — imported ' + n + (n === 1 ? ' entry' : ' entries')
+       : 'Imported ' + n + (n === 1 ? ' entry' : ' entries'),
+-      null, { label: 'Undo', run: () => this.undoImport(previous, list) });
++      null, { label: 'Undo', run: () => {
++        this.setPref('limits', oldPlans.limits);
++        this.setPref('goals', oldPlans.goals);
++        this.undoImport(previous, list);
++      } });
+     this.maybeAskAboutSamples(hadReal);
+   }
+ 
+@@ -686,6 +710,9 @@ class BudgetoApp {
+   clearAll() {
+     this.toaster.clear();
+     this.state.transactions = [];
++    this.setPref('limits', {});
++    this.setPref('goals', []);
++    this.store.clearBackup();
+     this.state.category = 'all';
+     this.state.query = '';
+     this.ledger.search.value = '';
+@@ -813,8 +840,9 @@ class BudgetoApp {
+     /* Export / backup / import / restore */
+     $('#export-btn').addEventListener('click', () => this.exportCSV());
+     $('#backup-btn').addEventListener('click', () => this.downloadBackup());
+-    $('#import-csv-btn').addEventListener('click', () => this.pickFile());
+-    $('#restore-btn').addEventListener('click', () => this.pickFile());
++    $('#import-csv-btn').addEventListener('click', () => $('#csv-dialog').showModal());
++    $('#csv-choose').addEventListener('click', () => { $('#csv-dialog').close(); this.pickFile('.csv,text/csv'); });
++    $('#restore-btn').addEventListener('click', () => this.pickFile('.json,application/json'));
+     this.fileInput.addEventListener('change', () => {
+       const f = this.fileInput.files && this.fileInput.files[0];
+       this.fileInput.value = '';
+@@ -829,12 +857,12 @@ class BudgetoApp {
+     this.dialogImport.addEventListener('close', () => { this.pendingImport = null; });
+ 
+     $('#clear-btn').addEventListener('click', () => {
+-      if (!this.state.transactions.length) {
++      if (!this.state.transactions.length && !this.hasPlans()) {
+         this.toaster.show('Nothing to reset', 'warn');
+         return;
+       }
+       this.confirmText.textContent = `This deletes all ${this.state.transactions.length}` +
+-        ' entries saved in this browser. It cannot be undone.';
++        ' entries, and all goals and limits, in this browser. It cannot be undone.';
+       if (typeof this.dialog.showModal === 'function') this.dialog.showModal();
+       else if (window.confirm(this.confirmText.textContent)) this.clearAll();
+     });
+diff --git a/icons/preview.png b/icons/preview.png
+new file mode 100644
+index 0000000000000000000000000000000000000000000000000000000000000000..58ad44aee649da7ac92813df5338618b7caa31a24a61adb6e4f09ca98d77f414
+GIT binary patch
+literal 9136
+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
+ImrxJ>151}$t^fc4
+
+literal 0
+HcmV?d00001
+
+diff --git a/index.html b/index.html
+index 0a76b55..a0cfe8e 100644
+--- a/index.html
++++ b/index.html
+@@ -6,6 +6,11 @@
+ <meta name="color-scheme" content="light dark">
+ <meta name="description" content="Budgeto — a tiny, offline-friendly Philippine peso budget tracker.">
+ <title>Budgeto · Peso Budget Tracker</title>
++<meta property="og:type" content="website">
++<meta property="og:title" content="Budgeto · Peso Budget Tracker">
++<meta property="og:description" content="A tiny, offline-friendly Philippine peso budget tracker.">
++<meta property="og:image" content="https://ajgiou.github.io/Budgeto/icons/preview.png">
++<meta name="twitter:card" content="summary_large_image">
+ 
+ <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230038a8'/><text x='16' y='23' font-size='20' font-family='monospace' fill='white' text-anchor='middle'>₱</text></svg>">
+ <link rel="manifest" href="manifest.webmanifest">
+@@ -266,9 +271,10 @@
+       <p class="card-note" id="insights-scope">This month</p>
+     </header>
+     <div class="breakdown" id="breakdown"></div>
+-    <p class="empty-inline" id="breakdown-empty" hidden>
+-      <span class="empty-dot" aria-hidden="true"></span> No expenses recorded for this period yet.
+-    </p>
++    <div class="empty-inline" id="breakdown-empty" hidden>
++      <span class="empty-dot" aria-hidden="true"></span><span id="breakdown-empty-text"></span>
++      <button type="button" class="mini-btn" id="breakdown-all">Show all time</button>
++    </div>
+   </section>
+ 
+   <section class="card ledger reveal" id="ledger" aria-labelledby="ledger-title">
+@@ -516,6 +522,18 @@
+   </form>
+ </dialog>
+ 
++<dialog id="csv-dialog" class="dialog" aria-labelledby="csv-title">
++  <form method="dialog" class="dialog-body">
++    <h2 id="csv-title" class="dialog-title">Import CSV</h2>
++    <p class="dialog-text">The first row must name these columns, with commas between them: <code>Date, Type, Category, Amount, Description</code>.</p>
++    <p class="dialog-text">Date: 2026-12-30 or 12/30/2026. Type: income or expense. Amount: 250 or 1,200.50.</p>
++    <div class="dialog-actions">
++      <button type="submit" class="ghost-btn">Cancel</button>
++      <button type="button" class="submit-btn" id="csv-choose">Choose file</button>
++    </div>
++  </form>
++</dialog>
++
+ <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title">
+   <form method="dialog" class="dialog-body">
+     <h2 id="confirm-title" class="dialog-title">Delete all entries?</h2>
+diff --git a/money.js b/money.js
+index ed602bf..77997fe 100644
+--- a/money.js
++++ b/money.js
+@@ -282,7 +282,7 @@ function parseBackupPayload(text) {
+     return { error: 'not-backup' };
+   }
+   if (typeof obj.version === 'number' && obj.version > 2) return { error: 'newer-version' };
+-  return { transactions: obj.transactions };
++  return { transactions: obj.transactions, plans: cleanPlans(obj) };
+ }
+ 
+ const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+@@ -435,11 +435,23 @@ function buildCsv(transactions) {
+   return rows.map(r => r.map(csvEscapeCell).join(',')).join('\r\n');
+ }
+ 
+-function buildBackupPayload(transactions, exportedAt) {
++/* Keeps only usable limits and goals from a backup file. */
++function cleanPlans(obj) {
++  const cents = n => Number.isInteger(n) && n > 0 && n <= AMOUNT_CAP * 100;
++  const limits = {};
++  for (const [id, v] of Object.entries((obj && obj.limits) || {})) if (CAT_BY_ID.has(id) && cents(v)) limits[id] = v;
++  const goals = (Array.isArray(obj && obj.goals) ? obj.goals : []).filter(g => g && /^[\w-]+$/.test(g.id) &&
++    typeof g.name === 'string' && cents(g.targetC) && MONTH_KEY_RE.test(g.startedOn))
++    .map(g => ({ id: g.id, name: g.name.slice(0, 40), targetC: g.targetC, startedOn: g.startedOn }));
++  return { limits, goals };
++}
++
++function buildBackupPayload(transactions, exportedAt, prefs) {
+   return {
+     app: 'budgeto',
+     version: 2,
+     exportedAt,
++    ...cleanPlans(prefs),
+     transactions: sortedForExport(transactions).map(t => ({
+       id: t.id, type: t.type, amountC: t.amountC, category: t.category,
+       date: t.date, note: t.note, createdAt: t.createdAt,
+diff --git a/screens.js b/screens.js
+index bc30763..4dac690 100644
+--- a/screens.js
++++ b/screens.js
+@@ -88,7 +88,7 @@ class NavMenu {
+     this.root = root;
+     this.toggle = toggle;
+     this.links = $$('a', panel);
+-    this.desktop = window.matchMedia('(min-width: 760px)');
++    this.desktop = window.matchMedia('(min-width: 940px)');
+ 
+     toggle.addEventListener('click', () => this.setOpen(!root.classList.contains('is-open')));
+     this.links.forEach(link => link.addEventListener('click', () => this.setOpen(false)));
+@@ -379,6 +379,9 @@ class InsightsView {
+     this.scope = $('#insights-scope');
+     this.list = $('#breakdown');
+     this.empty = $('#breakdown-empty');
++    this.emptyText = $('#breakdown-empty-text');
++    this.showAll = $('#breakdown-all');
++    this.showAll.addEventListener('click', () => handlers.onShowAll());
+     this.list.addEventListener('click', e => {
+       const limitBtn = e.target.closest('[data-limit]');
+       if (limitBtn) { handlers.onEditLimit(limitBtn.dataset.limit); return; }
+@@ -394,6 +397,12 @@ class InsightsView {
+     const monthly = state.period !== 'all';
+     this.scope.textContent = state.period === 'all' ? 'All time' : Dates.labelShort(state.period);
+     this.empty.hidden = model.breakdown.length > 0;
++    const elsewhere = state.period !== 'all' && [...model.byMonth.values()].some(b => b.expense > 0);
++    const when = state.period === 'all' ? 'yet' : 'in ' + Dates.labelShort(state.period);
++    this.emptyText.textContent = `No spending ${when}.` +
++      (model.totals.savedC ? ' Savings show under Saved, not here.' : '') +
++      (elsewhere ? ' Other months have spending.' : '');
++    this.showAll.hidden = !elsewhere;
+     let near = 0, over = 0;
+     this.list.innerHTML = model.breakdown.map(r => {
+       const spent = model.totals.spentC;
+@@ -414,8 +423,8 @@ class InsightsView {
+       const limitBtn = monthly
+         ? `<button type="button" class="bd-limit${limitC ? ' has-limit' : ''}" data-limit="${r.cat.id}"` +
+           ` title="${limitC ? 'Change' : 'Set'} monthly limit"` +
+-          ` aria-label="${limitC ? 'Change' : 'Set'} monthly limit for ${esc(r.cat.name)}">` +
+-          `${icon('gauge')}</button>`
++          ` aria-label="${limitC ? 'Edit' : 'Set'} limit for ${esc(r.cat.name)}, monthly">` +
++          `${icon('gauge')}<span>${limitC ? 'Edit' : 'Set'} limit</span></button>`
+         : '';
+       return '<div class="bd-row-wrap">' +
+         `<button type="button" class="bd-row${active ? ' is-active' : ''}"` +
+diff --git a/storage.js b/storage.js
+index 06c8fc9..9ffb4ae 100644
+--- a/storage.js
++++ b/storage.js
+@@ -91,6 +91,9 @@ class Store {
+       return true;
+     } catch { return false; }
+   }
++  clearBackup() {
++    try { this.storage.removeItem(TXN_BACKUP_KEY); } catch { /* best effort */ }
++  }
+   loadPrefs() {
+     if (!this.storage) return {};
+     try { return JSON.parse(this.storage.getItem(PREF_KEY) || '{}') || {}; }
+diff --git a/styles.css b/styles.css
+index 6f19566..e070ac0 100644
+--- a/styles.css
++++ b/styles.css
+@@ -461,26 +461,21 @@ ul { margin: 0; padding: 0; list-style: none; }
+ .field-label { font-size: 12.5px; font-weight: 700; color: var(--ink-2); letter-spacing: .01em; }
+ .req { color: var(--expense); }
+ 
+-#txn-form input[type="text"],
+-#edit-form input[type="text"],
+-#txn-form input[type="date"],
+-#edit-form input[type="date"],
+-#txn-form select,
+-#edit-form select,
++:is(#txn-form, #edit-form, .dialog) input[type="text"],
++:is(#txn-form, #edit-form, .dialog) input[type="date"],
++:is(#txn-form, #edit-form, .dialog) select,
+ .search-wrap input {
+   width: 100%; height: 46px; padding: 0 13px; font-size: 16px;
+   background: var(--surface); color: var(--ink);
+   border: 1px solid var(--line-strong); border-radius: var(--r);
+   transition: border-color var(--dur), box-shadow var(--dur), background var(--dur);
+ }
+-#txn-form input:hover, #txn-form select:hover,
+-#edit-form input:hover, #edit-form select:hover { border-color: var(--accent-line); }
+-#txn-form input:focus-visible, #txn-form select:focus-visible,
+-#edit-form input:focus-visible, #edit-form select:focus-visible,
++:is(#txn-form, #edit-form, .dialog) input:hover, :is(#txn-form, #edit-form, .dialog) select:hover { border-color: var(--accent-line); }
++:is(#txn-form, #edit-form, .dialog) input:focus-visible, :is(#txn-form, #edit-form, .dialog) select:focus-visible,
+ .search-wrap input:focus-visible, .period-select select:focus-visible {
+   outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+ }
+-#txn-form input[aria-invalid="true"], #edit-form input[aria-invalid="true"] { border-color: var(--expense); background: color-mix(in srgb, var(--expense-soft) 40%, var(--surface)); }
++:is(#txn-form, #edit-form, .dialog) input[aria-invalid="true"] { border-color: var(--expense); background: color-mix(in srgb, var(--expense-soft) 40%, var(--surface)); }
+ 
+ .amount-wrap { position: relative; display: flex; align-items: center; }
+ .amount-prefix {
+@@ -695,7 +690,7 @@ ul { margin: 0; padding: 0; list-style: none; }
+ 
+ .reveal { animation: toast-in 500ms var(--ease) backwards; }
+ 
+-@media (max-width: 759px) {
++@media (max-width: 939px) {
+   .site-nav .nav-toggle { display: grid; }
+   .nav-list {
+     position: absolute; top: calc(100% + 10px); left: var(--pad); right: var(--pad);
+@@ -765,23 +760,22 @@ ul { margin: 0; padding: 0; list-style: none; }
+ }
+ 
+ @media (max-width: 440px) {
+-  /* very narrow phones: the note gets the full row width on up to two lines,
+-     with the edit/delete buttons and the amount on a second line */
++  /* very narrow phones: amount sits under the note, buttons stay on the right */
+   .txn {
+-    gap: 2px 6px;
++    gap: 2px 4px;
+     padding-inline: 0;
+-    grid-template-columns: 34px auto auto minmax(0, 1fr);
++    grid-template-columns: 34px minmax(0, 1fr) auto auto;
+     grid-template-rows: auto auto;
+     grid-template-areas:
+-      "tile main main main"
+-      "tile edit del amount";
++      "tile main edit del"
++      "tile amount edit del";
+   }
+   .txn-tile { grid-area: tile; align-self: start; margin-top: 2px; width: 34px; height: 34px; border-radius: 10px; }
+   .txn-tile .ico { width: 17px; height: 17px; }
+   .txn-main { grid-area: main; }
+   .txn-edit { grid-area: edit; }
+   .txn-del { grid-area: del; }
+-  .txn-amt { grid-area: amount; justify-self: end; align-self: center; font-size: 13.5px; }
++  .txn-amt { grid-area: amount; justify-self: start; font-size: 13.5px; }
+   .ledger { padding-inline: 12px; }
+ }
+ 
+@@ -858,8 +852,14 @@ ul { margin: 0; padding: 0; list-style: none; }
+   display: flex; align-items: center; gap: 9px;
+   font-size: 13.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; min-height: 30px;
+ }
+-.repeat-row input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; flex: none; }
+-.repeat-help { font-size: 11.5px; color: var(--ink-3); }
++.repeat-row input {
++  appearance: none; -webkit-appearance: none; width: 22px; height: 22px; margin: 0; flex: none; cursor: pointer;
++  display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface);
++}
++.repeat-row input:checked { background: var(--accent); border-color: var(--accent); }
++.repeat-row input:checked::after { content: ""; width: 5px; height: 10px; margin-top: -2px; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
++.repeat-row input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
++.repeat-help { padding-left: 31px; font-size: 11.5px; color: var(--ink-3); }
+ 
+ /* ---- Category limits ---- */
+ .bd-row-wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px; align-items: center; }
+@@ -897,3 +897,7 @@ ul { margin: 0; padding: 0; list-style: none; }
+ .goal-fill { display: block; height: 100%; width: var(--w); border-radius: 999px; background: var(--saved); }
+ .goal-row.is-done .goal-fill { background: var(--income); }
+ .goals-block { display: grid; gap: 8px; }
++
++.bd-limit { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: auto; min-width: 52px; height: auto; min-height: 44px; font: 600 10.5px/1.2 inherit; color: var(--ink-2); }
++.bd-limit span { font-size: 10.5px; white-space: nowrap; }
++#breakdown-empty:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+diff --git a/tests/unit.test.js b/tests/unit.test.js
+index 23e3dfe..d642c51 100644
+--- a/tests/unit.test.js
++++ b/tests/unit.test.js
+@@ -356,4 +356,10 @@ ok('backup import restores a series parent', (() => {
+   return r.txn.repeat === 'monthly' && !r.txn.seriesId;
+ })());
+ 
++ok('backup keeps goals and limits, drops junk', (() => {
++  const prefs = { limits: { food: 500, nope: 1 }, goals: [{ id: 'g1', name: 'Fund', targetC: 900, startedOn: '2026-12' }, { id: 'bad' }] };
++  const r = parseBackupPayload(JSON.stringify(buildBackupPayload([], 'x', prefs)));
++  return JSON.stringify(r.plans.limits) === '{"food":500}' && r.plans.goals.length === 1;
++})());
++
+ console.log('UNIT OK —', n, 'assertions passed (money, dates, totals, migration, import, export, repeats, limits, goals, currency)');

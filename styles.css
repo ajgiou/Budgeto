@@ -461,26 +461,21 @@ ul { margin: 0; padding: 0; list-style: none; }
 .field-label { font-size: 12.5px; font-weight: 700; color: var(--ink-2); letter-spacing: .01em; }
 .req { color: var(--expense); }
 
-#txn-form input[type="text"],
-#edit-form input[type="text"],
-#txn-form input[type="date"],
-#edit-form input[type="date"],
-#txn-form select,
-#edit-form select,
+:is(#txn-form, #edit-form, .dialog) input[type="text"],
+:is(#txn-form, #edit-form, .dialog) input[type="date"],
+:is(#txn-form, #edit-form, .dialog) select,
 .search-wrap input {
   width: 100%; height: 46px; padding: 0 13px; font-size: 16px;
   background: var(--surface); color: var(--ink);
   border: 1px solid var(--line-strong); border-radius: var(--r);
   transition: border-color var(--dur), box-shadow var(--dur), background var(--dur);
 }
-#txn-form input:hover, #txn-form select:hover,
-#edit-form input:hover, #edit-form select:hover { border-color: var(--accent-line); }
-#txn-form input:focus-visible, #txn-form select:focus-visible,
-#edit-form input:focus-visible, #edit-form select:focus-visible,
+:is(#txn-form, #edit-form, .dialog) input:hover, :is(#txn-form, #edit-form, .dialog) select:hover { border-color: var(--accent-line); }
+:is(#txn-form, #edit-form, .dialog) input:focus-visible, :is(#txn-form, #edit-form, .dialog) select:focus-visible,
 .search-wrap input:focus-visible, .period-select select:focus-visible {
   outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
 }
-#txn-form input[aria-invalid="true"], #edit-form input[aria-invalid="true"] { border-color: var(--expense); background: color-mix(in srgb, var(--expense-soft) 40%, var(--surface)); }
+:is(#txn-form, #edit-form, .dialog) input[aria-invalid="true"] { border-color: var(--expense); background: color-mix(in srgb, var(--expense-soft) 40%, var(--surface)); }
 
 .amount-wrap { position: relative; display: flex; align-items: center; }
 .amount-prefix {
@@ -695,7 +690,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 .reveal { animation: toast-in 500ms var(--ease) backwards; }
 
-@media (max-width: 759px) {
+@media (max-width: 939px) {
   .site-nav .nav-toggle { display: grid; }
   .nav-list {
     position: absolute; top: calc(100% + 10px); left: var(--pad); right: var(--pad);
@@ -765,23 +760,22 @@ ul { margin: 0; padding: 0; list-style: none; }
 }
 
 @media (max-width: 440px) {
-  /* very narrow phones: the note gets the full row width on up to two lines,
-     with the edit/delete buttons and the amount on a second line */
+  /* very narrow phones: amount sits under the note, buttons stay on the right */
   .txn {
-    gap: 2px 6px;
+    gap: 2px 4px;
     padding-inline: 0;
-    grid-template-columns: 34px auto auto minmax(0, 1fr);
+    grid-template-columns: 34px minmax(0, 1fr) auto auto;
     grid-template-rows: auto auto;
     grid-template-areas:
-      "tile main main main"
-      "tile edit del amount";
+      "tile main edit del"
+      "tile amount edit del";
   }
   .txn-tile { grid-area: tile; align-self: start; margin-top: 2px; width: 34px; height: 34px; border-radius: 10px; }
   .txn-tile .ico { width: 17px; height: 17px; }
   .txn-main { grid-area: main; }
   .txn-edit { grid-area: edit; }
   .txn-del { grid-area: del; }
-  .txn-amt { grid-area: amount; justify-self: end; align-self: center; font-size: 13.5px; }
+  .txn-amt { grid-area: amount; justify-self: start; font-size: 13.5px; }
   .ledger { padding-inline: 12px; }
 }
 
@@ -858,8 +852,14 @@ ul { margin: 0; padding: 0; list-style: none; }
   display: flex; align-items: center; gap: 9px;
   font-size: 13.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; min-height: 30px;
 }
-.repeat-row input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; flex: none; }
-.repeat-help { font-size: 11.5px; color: var(--ink-3); }
+.repeat-row input {
+  appearance: none; -webkit-appearance: none; width: 22px; height: 22px; margin: 0; flex: none; cursor: pointer;
+  display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface);
+}
+.repeat-row input:checked { background: var(--accent); border-color: var(--accent); }
+.repeat-row input:checked::after { content: ""; width: 5px; height: 10px; margin-top: -2px; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.repeat-row input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.repeat-help { padding-left: 31px; font-size: 11.5px; color: var(--ink-3); }
 
 /* ---- Category limits ---- */
 .bd-row-wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px; align-items: center; }
@@ -897,3 +897,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .goal-fill { display: block; height: 100%; width: var(--w); border-radius: 999px; background: var(--saved); }
 .goal-row.is-done .goal-fill { background: var(--income); }
 .goals-block { display: grid; gap: 8px; }
+
+.bd-limit { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: auto; min-width: 52px; height: auto; min-height: 44px; font: 600 10.5px/1.2 inherit; color: var(--ink-2); }
+.bd-limit span { font-size: 10.5px; white-space: nowrap; }
+#breakdown-empty:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

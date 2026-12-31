@@ -40,7 +40,7 @@ Tick **Repeat monthly** when you add rent, salary, or any bill that comes back e
 
 ## Staying on track: monthly limits
 
-Every category in "Where the money went" has a small gauge button. Tap it to set a **monthly limit** for that category. The bar turns amber when you reach 80% of the limit and red when you pass it, and the row shows your spending as a percentage of the limit. Limits are kept in this browser and apply per month.
+Every category in "Where the money went" has a **Set limit** button in a month view. Tap it to set a **monthly limit** for that category. The bar turns amber when you reach 80% of the limit and red when you pass it, and the row shows your spending as a percentage of the limit. Limits are kept in this browser and apply per month.
 
 ## Ipon with a plan: savings goals
 
@@ -72,11 +72,11 @@ Every transaction row has a pencil button next to the trash button. Click it to 
 | **Download backup** | A JSON file made for putting your data back into Budgeto. |
 | **Import CSV** | Read a CSV file that Budgeto's own **Export CSV** made. |
 | **Restore backup** | Put a Budgeto backup file back in. |
-| **Reset data** | Erase everything in this browser. Asks first. |
+| **Reset data** | Erase all entries, goals, limits, and the safety copy. Asks first. |
 
 ### What goes into a backup or export
 
-- The JSON backup has a `version` number (currently `1`), the export time, and every entry with its id, type, amount, category, date, description, and creation time.
+- The JSON backup has a `version` number (currently `2`), the export time, your monthly limits, your savings goals, and every entry with its id, type, amount, category, date, description, and creation time.
 - **Sample entries never appear in a backup or a CSV export.** They are just for looking around.
 - If you only have sample entries, Budgeto tells you there is nothing real to export yet.
 
@@ -104,8 +104,6 @@ Older data (decimal pesos, schema version 1) upgrades automatically the first ti
 
 If you clear the browser data, you lose your entries — so keep a **Download backup** file somewhere safe. Backup files carry a `version` number (currently `2`); older version-1 backups with decimal amounts still restore correctly.
 
-The page gets its fonts from Google Fonts. Without internet, it uses the fonts on your device.
-
 ## Files
 
 | File | Job |
@@ -129,7 +127,7 @@ The four script files load in order and share one scope, so opening `index.html`
 
 On every push and pull request, GitHub:
 
-1. Checks that all six app files exist.
+1. Checks that all app files exist.
 2. Runs a syntax check on each script file.
 3. Runs the **unit tests** — money, dates, totals, migration, import, and export.
 4. Runs the **browser tests** — real clicks against the real page: first use, add, edit, delete, undo, restore, and the old-data migration.

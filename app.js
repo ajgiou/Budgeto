@@ -406,13 +406,13 @@ class BudgetoApp {
   }
   downloadBackup() {
     const real = this.realEntries();
-    if (!real.length) {
+    if (!real.length && !this.hasPlans()) {
       this.toaster.show(this.state.transactions.length
         ? 'Samples are never backed up — no real entries yet'
         : 'Nothing to back up yet', 'warn');
       return;
     }
-    const payload = buildBackupPayload(this.state.transactions, new Date().toISOString());
+    const payload = buildBackupPayload(this.state.transactions, new Date().toISOString(), this.prefs);
     this.downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
       'budgeto-backup-' + Dates.today() + '.json');
     this.toaster.show('Backup downloaded — ' + real.length +
@@ -421,7 +421,9 @@ class BudgetoApp {
 
   /* ---------- import (CSV + backup JSON) ---------- */
 
-  pickFile() {
+  hasPlans() { return this.goalList().length > 0 || Object.keys(this.limits()).length > 0; }
+  pickFile(accept) {
+    this.fileInput.accept = accept;
     this.fileInput.value = '';
     this.fileInput.click();
   }
@@ -448,7 +450,7 @@ class BudgetoApp {
       label: 'Entry ' + (i + 1) + (t && t.note ? ' · ' + clip(t.note, 32) : ''),
       raw: t
     }));
-    this.planImportAndShow(rows, 'json');
+    this.planImportAndShow(rows, 'json', res.plans);
   }
   previewCsv(text) {
     const table = parseCSV(text);
@@ -483,20 +485,24 @@ class BudgetoApp {
     });
     this.planImportAndShow(rows, 'csv');
   }
-  planImportAndShow(rows, source) {
+  planImportAndShow(rows, source, plans) {
     const opts = { dayFirst: this.dayFirst };
     this.pendingImport = planImport(rows, source, this.state.transactions, opts);
     /* Replace removes the ledger, so it must not skip rows the ledger has. */
     this.pendingImport.full = planImport(rows, source, [], opts).add;
+    this.pendingImport.plans = plans || { limits: {}, goals: [] };
     this.renderImportPreview();
   }
   renderImportPreview() {
-    const { add, skips, repaired, full } = this.pendingImport;
+    const { add, skips, repaired, full, plans } = this.pendingImport;
+    const newPlans = plans.goals.filter(g => !this.goalList().some(x => x.id === g.id)).length +
+      Object.keys(plans.limits).filter(k => !this.limits()[k]).length;
     const bits = [add.length + (add.length === 1 ? ' entry ready to add' : ' entries ready to add')];
     if (skips.length) bits.push(skips.length + ' skipped');
     if (repaired) bits.push(repaired + (repaired === 1 ? ' category set to Other' : ' categories set to Other'));
+    if (newPlans) bits.push(newPlans + ' goals or limits to restore');
     this.importEls.summary.textContent =
-      (!add.length && !skips.length) ? 'Nothing importable was found in that file.'
+      (!add.length && !skips.length && !newPlans) ? 'Nothing importable was found in that file.'
         : bits.join(' · ') + '.';
 
     const MAX = 12;
@@ -508,7 +514,7 @@ class BudgetoApp {
     ).join('') + (skips.length > MAX ? `<div class="import-more">and ${skips.length - MAX} more…</div>` : '');
     this.importEls.skips.hidden = !skips.length;
 
-    const empty = add.length === 0;
+    const empty = add.length === 0 && !newPlans;
     const hasSamples = this.state.transactions.some(t => t.sample);
     this.importEls.ask.textContent = 'Add new entries, or replace everything with the ' +
       full.length + (full.length === 1 ? ' entry' : ' entries') + ' in this file?' +
@@ -523,11 +529,21 @@ class BudgetoApp {
   applyImport(mode) {
     const plan = this.pendingImport;
     const list = plan && (mode === 'replace' ? plan.full : plan.add);
-    if (!list || !list.length) { this.dialogImport.close(); return; }
+    if (!list || (!list.length && mode === 'replace')) { this.dialogImport.close(); return; }
     this.dialogImport.close();
 
     const hadReal = this.state.transactions.some(t => !t.sample);
     const previous = this.state.transactions.slice();
+    const oldPlans = { limits: this.limits(), goals: this.goalList() };
+    const { limits, goals } = plan.plans;
+    /* Add keeps current limits and goals. Replace takes the ones in the file. */
+    if (mode === 'replace') {
+      if (Object.keys(limits).length) this.setPref('limits', limits);
+      if (goals.length) this.setPref('goals', goals);
+    } else {
+      this.setPref('limits', Object.assign({}, limits, oldPlans.limits));
+      this.setPref('goals', oldPlans.goals.concat(goals.filter(g => !oldPlans.goals.some(x => x.id === g.id))));
+    }
     if (mode === 'replace') {
       /* Safety copy of everything currently saved, in case of regret. */
       this.store.saveBackup(this.state.transactions);
@@ -539,7 +555,11 @@ class BudgetoApp {
     this.state.category = 'all';
     this.state.query = '';
     this.ledger.search.value = '';
-    const newest = list.reduce((a, t) => (!a || t.date > a.date ? t : a), null);
+    /* Open the newest month that has spending, so the list is not empty. */
+    const spend = list.filter(t => t.type === 'expense' && t.category !== 'savings');
+    const pool = spend.length ? spend : list;
+    const past = pool.filter(t => t.date <= Dates.today());
+    const newest = (past.length ? past : pool).reduce((a, t) => (!a || t.date > a.date ? t : a), null);
     if (newest && this.state.period !== 'all') this.state.period = Dates.monthKey(newest.date);
     this.persist();
     this.render();
@@ -548,7 +568,11 @@ class BudgetoApp {
     this.toaster.show(mode === 'replace'
       ? 'Replaced your entries — imported ' + n + (n === 1 ? ' entry' : ' entries')
       : 'Imported ' + n + (n === 1 ? ' entry' : ' entries'),
-      null, { label: 'Undo', run: () => this.undoImport(previous, list) });
+      null, { label: 'Undo', run: () => {
+        this.setPref('limits', oldPlans.limits);
+        this.setPref('goals', oldPlans.goals);
+        this.undoImport(previous, list);
+      } });
     this.maybeAskAboutSamples(hadReal);
   }
 
@@ -686,6 +710,9 @@ class BudgetoApp {
   clearAll() {
     this.toaster.clear();
     this.state.transactions = [];
+    this.setPref('limits', {});
+    this.setPref('goals', []);
+    this.store.clearBackup();
     this.state.category = 'all';
     this.state.query = '';
     this.ledger.search.value = '';
@@ -813,8 +840,9 @@ class BudgetoApp {
     /* Export / backup / import / restore */
     $('#export-btn').addEventListener('click', () => this.exportCSV());
     $('#backup-btn').addEventListener('click', () => this.downloadBackup());
-    $('#import-csv-btn').addEventListener('click', () => this.pickFile());
-    $('#restore-btn').addEventListener('click', () => this.pickFile());
+    $('#import-csv-btn').addEventListener('click', () => $('#csv-dialog').showModal());
+    $('#csv-choose').addEventListener('click', () => { $('#csv-dialog').close(); this.pickFile('.csv,text/csv'); });
+    $('#restore-btn').addEventListener('click', () => this.pickFile('.json,application/json'));
     this.fileInput.addEventListener('change', () => {
       const f = this.fileInput.files && this.fileInput.files[0];
       this.fileInput.value = '';
@@ -829,12 +857,12 @@ class BudgetoApp {
     this.dialogImport.addEventListener('close', () => { this.pendingImport = null; });
 
     $('#clear-btn').addEventListener('click', () => {
-      if (!this.state.transactions.length) {
+      if (!this.state.transactions.length && !this.hasPlans()) {
         this.toaster.show('Nothing to reset', 'warn');
         return;
       }
       this.confirmText.textContent = `This deletes all ${this.state.transactions.length}` +
-        ' entries saved in this browser. It cannot be undone.';
+        ' entries, and all goals and limits, in this browser. It cannot be undone.';
       if (typeof this.dialog.showModal === 'function') this.dialog.showModal();
       else if (window.confirm(this.confirmText.textContent)) this.clearAll();
     });
