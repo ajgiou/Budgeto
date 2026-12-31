@@ -223,6 +223,13 @@ ok('plan: within-file duplicate has its own reason', twinPlan.skips[0].reason.in
 eq('plan json duplicate by id', planImport(
   [{ label: 'E1', raw: { id: 'e1', type: 'expense', amount: 250, date: '2026-12-30', note: 'Lunch' } }],
   'json', existing).skips.length, 1);
+const twin = id => ({ id, type: 'expense', amountC: 1300, category: 'transport', date: '2027-02-01', note: 'Jeep' });
+const asRows = list => list.map(raw => ({ label: raw.id, raw }));
+eq('restore keeps equal entries with different ids', planImport(asRows([twin('a'), twin('b')]), 'json', []).add.length, 2);
+eq('restore adds only the missing twin', planImport(asRows([twin('b'), twin('a')]), 'json', [twin('a')]).add.length, 1);
+const movedParent = Object.assign(twin('p'), { date: '2027-01-05', repeat: 'monthly' });
+const moved = Object.assign(twin('o'), { date: '2027-03-01', seriesId: 'p', seriesOfMonth: '2027-02' });
+eq('moved occurrence is not recreated', materializeRepeats([movedParent, moved], '2027-02').created.length, 0);
 eq('legacy savings name maps', categoryFromName('Savings & IP Fund', 'expense').id, 'savings');
 ok('legacy alias no repair', !categoryFromName('Savings & IP Fund', 'expense').repaired);
 eq('new savings name maps', categoryFromName('Savings / Ipon', 'expense').id, 'savings');

@@ -28,7 +28,11 @@ class Toaster {
       btn.type = 'button';
       btn.className = 'toast-btn';
       btn.innerHTML = icon('undo') + `<span>${esc(action.label)}</span>`;
-      btn.addEventListener('click', () => { action.run(); this.dismiss(node); });
+      btn.addEventListener('click', () => {
+        if (node.dataset.leaving) return; // a double tap must not run it twice
+        action.run();
+        this.dismiss(node);
+      });
       node.appendChild(btn);
     }
     this.stack.appendChild(node);
@@ -183,10 +187,10 @@ class EntryForm {
       this.setFieldError(this.amount, this.amountErr, 'Enter a number, e.g. 250 or 1,200.50');
       ok = false;
     } else if (amount <= 0) {
-      this.setFieldError(this.amount, this.amountErr, 'Amount must be more than ₱0.00');
+      this.setFieldError(this.amount, this.amountErr, 'Amount must be more than ' + Money.peso(0));
       ok = false;
     } else if (amount > AMOUNT_CAP) {
-      this.setFieldError(this.amount, this.amountErr, 'That is too large — keep it under ₱100M');
+      this.setFieldError(this.amount, this.amountErr, 'That is too large — keep it under ' + Money.currency().symbol + '100M');
       ok = false;
     } else {
       this.setFieldError(this.amount, this.amountErr, '');
@@ -222,6 +226,7 @@ class EntryForm {
   resetForNextEntry() {
     this.amount.value = '';
     this.note.value = '';
+    if (this.repeat) this.repeat.checked = false;
     this.amount.focus();
   }
 }

@@ -325,7 +325,7 @@ function materializeRepeats(transactions, currentMonth) {
     while (month <= currentMonth) {
       if (!skipped.has(month)) {
         const hasOwn = list.some(t => t !== parent && t.seriesId === parent.id &&
-          Dates.monthKey(t.date) === month);
+          (t.seriesOfMonth || Dates.monthKey(t.date)) === month);
         if (!hasOwn) {
           const candidateDate = dateInMonth(month, parent.date);
           const ghost = { date: candidateDate, type: parent.type, amountC: parent.amountC,
@@ -372,9 +372,18 @@ function goalProgress(goals, transactions) {
 
 /* rows: [{ label, raw }] — returns the entries to add and why others were skipped. */
 function planImport(rows, source, existing, opts) {
-  const existingFps = new Set(existing.map(t => fingerprint(t)));
-  const existingIds = new Set(existing.map(t => t.id));
-  const seen = new Set();
+  const existingById = new Map(existing.map(t => [t.id, t]));
+  /* How many ledger entries of each kind are not matched to a file row yet. */
+  const unmatched = new Map();
+  const count = (fp, d) => unmatched.set(fp, (unmatched.get(fp) || 0) + d);
+  for (const t of existing) count(fingerprint(t), 1);
+  /* Backup rows matched by id use up their ledger entry first. */
+  if (source === 'json') {
+    for (const id of new Set(rows.map(r => r.raw && r.raw.id))) {
+      if (existingById.has(id)) count(fingerprint(existingById.get(id)), -1);
+    }
+  }
+  const seen = new Set();   // backup: ids. CSV has no ids: fingerprints.
   const add = [];
   const skips = [];
   let repaired = 0;
@@ -382,21 +391,21 @@ function planImport(rows, source, existing, opts) {
     const res = source === 'json' ? sanitizeBackupTxn(raw) : sanitizeCsvRow(raw, opts);
     if (res.skip) { skips.push({ row: label, reason: res.skip }); continue; }
     const t = res.txn;
-    if (source === 'json' && existingIds.has(t.id)) {
-      skips.push({ row: label, reason: 'Duplicate — this entry is already in your ledger' });
-      continue;
-    }
     const fp = fingerprint(t);
-    if (existingFps.has(fp)) {
+    const inLedger = source === 'json' && existingById.has(t.id);
+    if (inLedger || unmatched.get(fp) > 0) {
+      /* A backup row uses up its match. CSV rows never do (documented rule). */
+      if (!inLedger && source === 'json') count(fp, -1);
       skips.push({ row: label, reason: 'Duplicate — this entry is already in your ledger' });
       continue;
     }
-    if (seen.has(fp)) {
+    /* Two equal backup entries with different ids are two real entries. */
+    const key = source === 'json' ? t.id : fp;
+    if (seen.has(key)) {
       skips.push({ row: label, reason: 'Duplicate — it appears twice in this file' });
       continue;
     }
-    seen.add(fp);
-    existingIds.add(t.id);
+    seen.add(key);
     if (res.repaired) repaired++;
     add.push(t);
   }

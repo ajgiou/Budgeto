@@ -321,14 +321,18 @@ class BudgetoApp {
     else delete updated.repeat;
     this.state.transactions[i] = updated;
     this.dialogEdit.close();
+    const res = materializeRepeats(this.state.transactions, Dates.monthKeyOf(new Date()));
+    this.state.transactions = res.transactions;
     this.persist();
     this.render();
     const btn = $(`[data-edit="${editing.id}"]`, this.ledger.list);
     if (btn) btn.focus({ preventScroll: true });
     this.toaster.show('Saved changes to "' + clip(updated.note, 30) + '"',
-      null, { label: 'Undo', run: () => this.undoEdit(editing.before) });
+      null, { label: 'Undo', run: () => this.undoEdit(editing.before, res.created) });
   }
-  undoEdit(before) {
+  undoEdit(before, created) {
+    const added = new Set(created.map(t => t.id));
+    this.state.transactions = this.state.transactions.filter(t => !added.has(t.id));
     const i = this.state.transactions.findIndex(t => t.id === before.id);
     if (i === -1) return;
     this.state.transactions[i] = before;
@@ -480,11 +484,14 @@ class BudgetoApp {
     this.planImportAndShow(rows, 'csv');
   }
   planImportAndShow(rows, source) {
-    this.pendingImport = planImport(rows, source, this.state.transactions, { dayFirst: this.dayFirst });
+    const opts = { dayFirst: this.dayFirst };
+    this.pendingImport = planImport(rows, source, this.state.transactions, opts);
+    /* Replace removes the ledger, so it must not skip rows the ledger has. */
+    this.pendingImport.full = planImport(rows, source, [], opts).add;
     this.renderImportPreview();
   }
   renderImportPreview() {
-    const { add, skips, repaired } = this.pendingImport;
+    const { add, skips, repaired, full } = this.pendingImport;
     const bits = [add.length + (add.length === 1 ? ' entry ready to add' : ' entries ready to add')];
     if (skips.length) bits.push(skips.length + ' skipped');
     if (repaired) bits.push(repaired + (repaired === 1 ? ' category set to Other' : ' categories set to Other'));
@@ -503,42 +510,55 @@ class BudgetoApp {
 
     const empty = add.length === 0;
     const hasSamples = this.state.transactions.some(t => t.sample);
-    this.importEls.ask.textContent = 'Add these to your current entries, or replace everything?' +
+    this.importEls.ask.textContent = 'Add new entries, or replace everything with the ' +
+      full.length + (full.length === 1 ? ' entry' : ' entries') + ' in this file?' +
       (hasSamples ? ' (Sample entries are always kept.)' : '');
-    this.importEls.ask.hidden = empty;
+    this.importEls.ask.hidden = !full.length;
     this.importEls.add.hidden = empty;
-    this.importEls.replace.hidden = empty;
+    this.importEls.replace.hidden = !full.length;
 
     this.dialogImport.showModal();
     (empty ? this.importEls.cancel : this.importEls.add).focus();
   }
   applyImport(mode) {
     const plan = this.pendingImport;
-    if (!plan || !plan.add.length) { this.dialogImport.close(); return; }
+    const list = plan && (mode === 'replace' ? plan.full : plan.add);
+    if (!list || !list.length) { this.dialogImport.close(); return; }
     this.dialogImport.close();
 
     const hadReal = this.state.transactions.some(t => !t.sample);
+    const previous = this.state.transactions.slice();
     if (mode === 'replace') {
       /* Safety copy of everything currently saved, in case of regret. */
       this.store.saveBackup(this.state.transactions);
       const samples = this.state.transactions.filter(t => t.sample);
-      this.state.transactions = samples.concat(plan.add);
+      this.state.transactions = samples.concat(list);
     } else {
-      this.state.transactions = this.state.transactions.concat(plan.add);
+      this.state.transactions = this.state.transactions.concat(list);
     }
     this.state.category = 'all';
     this.state.query = '';
     this.ledger.search.value = '';
-    const newest = plan.add.reduce((a, t) => (!a || t.date > a.date ? t : a), null);
+    const newest = list.reduce((a, t) => (!a || t.date > a.date ? t : a), null);
     if (newest && this.state.period !== 'all') this.state.period = Dates.monthKey(newest.date);
     this.persist();
     this.render();
 
-    const n = plan.add.length;
+    const n = list.length;
     this.toaster.show(mode === 'replace'
       ? 'Replaced your entries — imported ' + n + (n === 1 ? ' entry' : ' entries')
-      : 'Imported ' + n + (n === 1 ? ' entry' : ' entries'));
+      : 'Imported ' + n + (n === 1 ? ' entry' : ' entries'),
+      null, { label: 'Undo', run: () => this.undoImport(previous, list) });
     this.maybeAskAboutSamples(hadReal);
+  }
+
+  undoImport(previous, imported) {
+    /* keep anything added after the import */
+    const drop = new Set(previous.concat(imported));
+    this.state.transactions = previous.concat(this.state.transactions.filter(t => !drop.has(t)));
+    this.persist();
+    this.render();
+    this.toaster.show('Import undone');
   }
 
   /* ---------- monthly category limits ---------- */
@@ -569,7 +589,7 @@ class BudgetoApp {
     if (!raw) { this.setLimitError('Enter an amount, or use Remove limit'); return; }
     const pesos = Money.parse(raw);
     if (Number.isNaN(pesos) || pesos <= 0) { this.setLimitError('Enter an amount, e.g. 2,500'); return; }
-    if (pesos > AMOUNT_CAP) { this.setLimitError('Keep it under ₱100M'); return; }
+    if (pesos > AMOUNT_CAP) { this.setLimitError('Keep it under ' + Money.currency().symbol + '100M'); return; }
     this.applyLimit(catId, Math.round(pesos * 100));
   }
   applyLimit(catId, cents) {
@@ -606,7 +626,7 @@ class BudgetoApp {
     if (!name) { $('#goal-name-error').textContent = 'Give the goal a name'; $('#goal-name').focus(); return; }
     const pesos = Money.parse($('#goal-target').value);
     if (Number.isNaN(pesos) || pesos <= 0) { $('#goal-target-error').textContent = 'Enter a target amount, e.g. 25,000'; $('#goal-target').focus(); return; }
-    if (pesos > AMOUNT_CAP) { $('#goal-target-error').textContent = 'Keep it under ₱100M'; return; }
+    if (pesos > AMOUNT_CAP) { $('#goal-target-error').textContent = 'Keep it under ' + Money.currency().symbol + '100M'; return; }
     const goals = this.goalList().slice();
     if (this.editingGoal) {
       const g = goals.find(x => x.id === this.editingGoal);
@@ -653,6 +673,7 @@ class BudgetoApp {
     if (typeof this.dialogSettings.showModal === 'function') this.dialogSettings.showModal();
   }
   updateCurrencyChip() {
+    $$('.amount-prefix').forEach(el => { el.textContent = Money.currency().symbol; });
     const chip = $('#currency-chip');
     if (!chip) return;
     const c = Money.currency();
@@ -737,6 +758,17 @@ class BudgetoApp {
     $('#goal-remove').addEventListener('click', () => this.removeGoal(this.editingGoal));
     $('#goal-cancel').addEventListener('click', () => this.dialogGoal.close());
     this.dialogGoal.addEventListener('click', e => { if (e.target === this.dialogGoal) this.dialogGoal.close(); });
+
+    /* Enter saves. Without this it closes the limit dialog and loses the value. */
+    [['#limit-amount', () => this.saveLimit()],
+      ['#goal-name', () => this.saveGoal()],
+      ['#goal-target', () => this.saveGoal()]].forEach(([sel, save]) => {
+      $(sel).addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        save();
+      });
+    });
 
     /* Settings: currency and date format apply immediately */
     $('#settings-btn').addEventListener('click', () => this.openSettings());
@@ -836,8 +868,7 @@ class BudgetoApp {
     document.addEventListener('keydown', e => {
       const tag = (document.activeElement || {}).tagName || '';
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      const dialogOpen = this.dialog.open || this.dialogEdit.open ||
-        this.dialogImport.open || this.dialogSamples.open;
+      const dialogOpen = !!document.querySelector('dialog[open]');
       if (dialogOpen || /^(INPUT|SELECT|TEXTAREA)$/.test(tag)) return;
       if (e.key === 'ArrowLeft') { e.preventDefault(); this.wallet.prev.click(); }
       if (e.key === 'ArrowRight') { e.preventDefault(); this.wallet.next.click(); }

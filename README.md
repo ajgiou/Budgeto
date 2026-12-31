@@ -89,7 +89,7 @@ Budgeto always shows a **preview before anything is written**: how many entries 
 - The savings category used to be called "Savings & IP Fund"; older export files with that name still import into the same category.
 - The CSV import understands the file that **Export CSV** makes, including the `'` mark Budgeto adds in front of text a spreadsheet could read as a formula (`=sum` becomes `'=sum` in the file; the mark is removed again on import). Dates like `2026-12-30`, `2026/12/30`, and `12/30/2026` are understood.
 - You choose: **Add to current** (keeps what you have) or **Replace all**.
-  - Before a replace, Budgeto keeps a safety copy of your current ledger in this browser (`budgeto.transactions.v1.backup`), in case you change your mind.
+  - Before a replace, Budgeto keeps a safety copy of your current ledger in this browser (`budgeto.transactions.v1.backup`), and offers **Undo** right after, in case you change your mind.
   - Sample entries are always kept by a replace; they are never written over.
 
 ## Where your data lives
