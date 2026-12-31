@@ -104,14 +104,25 @@ class NavMenu {
     root.addEventListener('focusout', e => {
       if (!root.contains(e.relatedTarget)) this.setOpen(false);
     });
-    const onMql = mql => { if (mql.matches) this.setOpen(false); };
+    const onMql = mql => {
+      if (mql.matches) this.setOpen(false);
+      if (this.current) this.setActive(this.current);
+    };
     this.desktop.addEventListener ? this.desktop.addEventListener('change', onMql)
                                    : this.desktop.addListener(onMql);
 
-    this.links.forEach(link => link.addEventListener('click', () => this.setActive(link.hash.slice(1))));
+    /* A clicked link stays highlighted until the person scrolls or acts again. A short
+       section like Insights never reaches the middle of the screen, so the observer
+       would highlight the section after it. */
+    this.links.forEach(link => link.addEventListener('click', () => {
+      this.pinned = true;
+      this.setActive(link.hash.slice(1));
+    }));
+    ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(type =>
+      window.addEventListener(type, () => { this.pinned = false; }, { passive: true }));
     const spy = new IntersectionObserver(entries => {
       for (const entry of entries) {
-        if (entry.isIntersecting) this.setActive(entry.target.id);
+        if (entry.isIntersecting && !this.pinned) this.setActive(entry.target.id);
       }
     }, { rootMargin: '-45% 0px -50% 0px' });
     sections.forEach(s => spy.observe(s));
@@ -122,6 +133,8 @@ class NavMenu {
     this.toggle.setAttribute('aria-label', open ? 'Close sections menu' : 'Open sections menu');
   }
   setActive(id) {
+    this.current = id;
+    if (this.desktop.matches && id === 'insights') id = 'add-entry';
     this.links.forEach(link => {
       const on = link.hash === '#' + id;
       link.classList.toggle('is-active', on);
