@@ -1,628 +1,37 @@
 'use strict';
 
-/* Budgeto — vanilla JS, class-based. One IIFE-free module, nothing global. */
-
-const TXN_KEY = 'budgeto.transactions.v1';
-const PREF_KEY = 'budgeto.prefs.v1';
-
-const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'];
-const MONTHS_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DAYS_ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-const CATEGORIES = [
-  { id: 'food',      name: 'Food & Groceries',    type: 'expense', icon: 'food',      color: '#b4632a', hint: 'Ulam, rice, groceries, merienda…' },
-  { id: 'transport', name: 'Transport',           type: 'expense', icon: 'transport', color: '#1f6fb2', hint: 'Jeepney, tricycle, MRT/LRT, Grab…' },
-  { id: 'load',      name: 'Load & Mobile',       type: 'expense', icon: 'phone',     color: '#5a7d9a', hint: 'Promo load, data, Wi-Fi…' },
-  { id: 'utilities', name: 'Utilities',           type: 'expense', icon: 'bolt',      color: '#a8791f', hint: 'Meralco, Maynilad, internet…' },
-  { id: 'rent',      name: 'Rent & Housing',      type: 'expense', icon: 'home',      color: '#3f6d5b', hint: 'Upa, condo dues, gemina…' },
-  { id: 'health',    name: 'Health & Medicine',   type: 'expense', icon: 'health',    color: '#b23a48', hint: 'Pharmacy, clinic, check-up…' },
-  { id: 'education', name: 'School & Tuition',    type: 'expense', icon: 'education', color: '#6a5a95', hint: 'Tuition, projects, books…' },
-  { id: 'savings',   name: 'Savings & IP Fund',   type: 'expense', icon: 'savings',   color: '#2e7d6b', hint: 'Bank deposit, paluwagan, coins…' },
-  { id: 'other-out', name: 'Other',               type: 'expense', icon: 'dots',      color: '#7b848f', hint: 'Anything that does not fit above' },
-  { id: 'salary',    name: 'Salary',              type: 'income',  icon: 'salary',    color: '#12795a', hint: 'Take-home pay, sweldo…' },
-  { id: 'allowance', name: 'Allowance & Bonus',   type: 'income',  icon: 'allowance', color: '#0f5fa8', hint: '13th month, per diem, allowance…' },
-  { id: 'business',  name: 'Business / Side Job', type: 'income',  icon: 'business',  color: '#5e7a3a', hint: 'Online sell, freelance, tubo…' },
-  { id: 'gift',      name: 'Gift & Pasalubong',   type: 'income',  icon: 'gift',      color: '#a4553f', hint: 'Birthday money, pasalubong…' },
-  { id: 'other-in',  name: 'Other income',        type: 'income',  icon: 'dots',      color: '#7b848f', hint: 'Refund, sale of old stuff…' }
-];
-const CAT_BY_ID = new Map(CATEGORIES.map(c => [c.id, c]));
-const FALLBACK_CAT = { id: 'other', name: 'Other', icon: 'dots', color: '#7b848f' };
-
-const $ = (sel, root) => (root || document).querySelector(sel);
-const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
-
-const esc = str => String(str == null ? '' : str)
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-
-const icon = (name, cls) =>
-  `<svg class="ico ${cls || ''}" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-${name}"></use></svg>`;
-
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-
-const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-class Dates {
-  static iso(d) {
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    return d.getFullYear() + '-' + m + '-' + String(d.getDate()).padStart(2, '0');
-  }
-  static today() { return Dates.iso(new Date()); }
-  static parse(iso) {
-    const p = String(iso || '').split('-');
-    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) || 1);
-  }
-  static monthKey(iso) { return String(iso || '').slice(0, 7); }
-  static monthKeyOf(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
-  static label(key) {
-    if (key === 'all') return 'All time';
-    const p = key.split('-');
-    return MONTHS_FULL[Number(p[1]) - 1] + ' ' + p[0];
-  }
-  static labelShort(key) {
-    if (key === 'all') return 'All time';
-    const p = key.split('-');
-    return MONTHS_ABBR[Number(p[1]) - 1] + ' ' + p[0];
-  }
-  static shift(key, delta) {
-    const p = key.split('-');
-    return Dates.monthKeyOf(new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1));
-  }
-  static headline(iso) {
-    const d = Dates.parse(iso);
-    const t = Dates.parse(Dates.today());
-    const diff = Math.round((t - d) / 86400000);
-    const rel = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday'
-      : diff === -1 ? 'Tomorrow' : DAYS_ABBR[d.getDay()] + ',';
-    return rel + ' ' + MONTHS_ABBR[d.getMonth()] + ' ' + d.getDate() +
-      (d.getFullYear() !== t.getFullYear() ? ', ' + d.getFullYear() : '');
-  }
-}
-
-class Money {
-  static fmt(v) {
-    return Math.abs(Number(v) || 0).toLocaleString('en-US', {
-      minimumFractionDigits: 2, maximumFractionDigits: 2
-    });
-  }
-  static peso(v) {
-    const n = Number(v) || 0;
-    return (n < -0.004 ? '\u2212\u20B1' : '\u20B1') + Money.fmt(n);
-  }
-  static signed(v, type) {
-    return (type === 'income' ? '+' : '\u2212') + '\u20B1' + Money.fmt(v);
-  }
-  static round(v) { return Math.round(v * 100) / 100; }
-  static parse(raw) {
-    let s = String(raw || '').replace(/\s/g, '').replace(/^₱/, '');
-    if (s.includes(',') && !/^\d{1,3}(,\d{3})+(\.\d{0,2})?$/.test(s)) return NaN;
-    s = s.replace(/,/g, '');
-    if (!/^\d*(\.\d{0,2})?$/.test(s) || s === '' || s === '.') return NaN;
-    return parseFloat(s);
-  }
-  static totals(list) {
-    let inc = 0, exp = 0;
-    for (const t of list) t.type === 'income' ? inc += t.amount : exp += t.amount;
-    inc = Money.round(inc);
-    exp = Money.round(exp);
-    return { income: inc, expense: exp, balance: Money.round(inc - exp) };
-  }
-}
-
-class Store {
-  load() {
-    let raw;
-    try { raw = localStorage.getItem(TXN_KEY); } catch { return null; }
-    if (!raw) return null;
-    let data;
-    try { data = JSON.parse(raw); } catch { data = null; }
-    const good = Array.isArray(data) ? data.filter(t =>
-      t && /^[\w-]+$/.test(t.id) && typeof t.amount === 'number' && isFinite(t.amount) && t.amount > 0 &&
-      (t.type === 'income' || t.type === 'expense') && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
-    ) : [];
-    good.forEach(t => { t.note = String(t.note || 'No description'); });
-    if (!Array.isArray(data) || good.length !== data.length) {
-      try { localStorage.setItem(TXN_KEY + '.backup', raw); } catch { /* ignore */ }
-    }
-    return good;
-  }
-  save(list) {
-    try { localStorage.setItem(TXN_KEY, JSON.stringify(list)); return true; }
-    catch { return false; }
-  }
-  loadPrefs() {
-    try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; }
-    catch { return {}; }
-  }
-  savePrefs(obj) {
-    try { localStorage.setItem(PREF_KEY, JSON.stringify(obj)); } catch { /* ignore */ }
-  }
-}
-
-class Toaster {
-  constructor(stack) { this.stack = stack; }
-  show(message, kind, action) {
-    const node = document.createElement('div');
-    node.className = 'toast' + (kind === 'warn' ? ' warn' : '');
-    node.innerHTML = icon(kind === 'warn' ? 'trash' : 'check') +
-      `<span class="toast-msg">${esc(message)}</span>`;
-    if (action) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'toast-btn';
-      btn.innerHTML = icon('undo') + `<span>${esc(action.label)}</span>`;
-      btn.addEventListener('click', () => { action.run(); this.dismiss(node); });
-      node.appendChild(btn);
-    }
-    this.stack.appendChild(node);
-
-    const life = action ? 8000 : 3500;
-    let timer = window.setTimeout(() => this.dismiss(node), life);
-    const pause = () => window.clearTimeout(timer);
-    const resume = () => { pause(); timer = window.setTimeout(() => this.dismiss(node), life); };
-    node.addEventListener('mouseenter', pause);
-    node.addEventListener('mouseleave', resume);
-    node.addEventListener('focusin', pause);
-    node.addEventListener('focusout', resume);
-    while (this.stack.children.length > 3) {
-      const spare = $$('.toast', this.stack).find(n => !n.querySelector('button'));
-      (spare || this.stack.firstElementChild).remove();
-    }
-  }
-  dismiss(node) {
-    if (!node || node.dataset.leaving) return;
-    node.dataset.leaving = '1';
-    node.classList.add('is-leaving');
-    window.setTimeout(() => { if (node.isConnected) node.remove(); }, 220);
-  }
-  clear() { this.stack.textContent = ''; }
-}
-
-class ThemeManager {
-  constructor(store, toggleBtn, metas) {
-    this.store = store;
-    this.toggle = toggleBtn;
-    this.metas = metas;
-    this.toggle.addEventListener('click', () => this.toggleNow());
-  }
-  apply(theme, save) {
-    document.documentElement.dataset.theme = theme;
-    const color = theme === 'dark' ? '#0e1116' : '#f2f3f5';
-    this.metas.forEach(m => { m.content = color; });
-    this.toggle.setAttribute('aria-label',
-      theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
-    if (save) {
-      const p = this.store.loadPrefs();
-      p.theme = theme;
-      this.store.savePrefs(p);
-    }
-  }
-  toggleNow() {
-    this.apply(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
-  }
-}
-
-class NavMenu {
-  constructor(root, toggle, panel, sections) {
-    this.root = root;
-    this.toggle = toggle;
-    this.links = $$('a', panel);
-    this.desktop = window.matchMedia('(min-width: 760px)');
-
-    toggle.addEventListener('click', () => this.setOpen(!root.classList.contains('is-open')));
-    this.links.forEach(link => link.addEventListener('click', () => this.setOpen(false)));
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && root.classList.contains('is-open')) {
-        this.setOpen(false);
-        toggle.focus();
-      }
-    });
-    document.addEventListener('click', e => {
-      if (root.classList.contains('is-open') && !root.contains(e.target)) this.setOpen(false);
-    });
-    root.addEventListener('focusout', e => {
-      if (!root.contains(e.relatedTarget)) this.setOpen(false);
-    });
-    const onMql = mql => { if (mql.matches) this.setOpen(false); };
-    this.desktop.addEventListener ? this.desktop.addEventListener('change', onMql)
-                                   : this.desktop.addListener(onMql);
-
-    this.links.forEach(link => link.addEventListener('click', () => this.setActive(link.hash.slice(1))));
-    const spy = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) this.setActive(entry.target.id);
-      }
-    }, { rootMargin: '-45% 0px -50% 0px' });
-    sections.forEach(s => spy.observe(s));
-  }
-  setOpen(open) {
-    this.root.classList.toggle('is-open', open);
-    this.toggle.setAttribute('aria-expanded', String(open));
-    this.toggle.setAttribute('aria-label', open ? 'Close sections menu' : 'Open sections menu');
-  }
-  setActive(id) {
-    this.links.forEach(link => {
-      const on = link.hash === '#' + id;
-      link.classList.toggle('is-active', on);
-      if (on) link.setAttribute('aria-current', 'true');
-      else link.removeAttribute('aria-current');
-    });
-  }
-}
-
-class EntryForm {
-  constructor(root) {
-    this.form = root;
-    this.amount = $('#amount', root);
-    this.amountErr = $('#amount-error');
-    this.note = $('#note', root);
-    this.noteErr = $('#note-error');
-    this.date = $('#date', root);
-    this.dateErr = $('#date-error');
-    this.category = $('#category', root);
-    this.seg = $('#seg');
-    this.composer = root.closest('.composer');
-    this.flag = $('#form-flag');
-    this.submitLabel = $('#submit-label');
-  }
-  type() {
-    const checked = this.form.querySelector('input[name="type"]:checked');
-    return checked ? checked.value : 'expense';
-  }
-  fillCategories(preferredId) {
-    const type = this.type();
-    const opts = CATEGORIES.filter(c => c.type === type);
-    this.category.innerHTML = opts.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
-    if (preferredId && opts.some(c => c.id === preferredId)) this.category.value = preferredId;
-    this.composer.dataset.type = type;
-    this.seg.dataset.type = type;
-    this.flag.textContent = type === 'income' ? 'Income' : 'Expense';
-    this.submitLabel.textContent = type === 'income' ? 'Add income' : 'Add expense';
-    this.updateHint();
-  }
-  updateHint() {
-    const c = CAT_BY_ID.get(this.category.value);
-    this.note.placeholder = c ? c.hint : 'What was this for?';
-  }
-  setFieldError(input, node, message) {
-    node.textContent = message || '';
-    input.setAttribute('aria-invalid', message ? 'true' : 'false');
-  }
-  validate() {
-    let ok = true;
-    const amount = Money.parse(this.amount.value);
-    if (!isFinite(amount) || isNaN(amount)) {
-      this.setFieldError(this.amount, this.amountErr, 'Enter a number, e.g. 250 or 1,200.50');
-      ok = false;
-    } else if (amount <= 0) {
-      this.setFieldError(this.amount, this.amountErr, 'Amount must be more than ₱0.00');
-      ok = false;
-    } else if (amount > 99999999) {
-      this.setFieldError(this.amount, this.amountErr, 'That is too large — keep it under ₱100M');
-      ok = false;
-    } else {
-      this.setFieldError(this.amount, this.amountErr, '');
-    }
-
-    if (!this.note.value.trim()) {
-      this.setFieldError(this.note, this.noteErr, 'A short description is required');
-      ok = false;
-    } else {
-      this.setFieldError(this.note, this.noteErr, '');
-    }
-
-    const d = this.date.value;
-    const badDate = !d || d < this.date.min || d > this.date.max;
-    this.setFieldError(this.date, this.dateErr, badDate ? 'Pick a date from 2000 to 2100' : '');
-    if (badDate) ok = false;
-    return ok;
-  }
-  resetForNextEntry() {
-    this.amount.value = '';
-    this.note.value = '';
-    this.amount.focus();
-  }
-}
+/* Budgeto — app start.
+   Wires the views (screens.js) to the store (storage.js) and the pure
+   calculations (money.js), then boots. */
 
 function seedSampleData() {
   const days = [0, 1, 2, 4, 6, 9, 12, 15, 22, 28, 33, 38, 47, 58, 64, 71];
-  const plan = [
-    ['expense', 1420.50, 'food',      'Groceries run at SM Hypermarket'],
-    ['expense', 285.00,  'transport', 'Grab ride to BGC'],
-    ['expense', 99.00,   'load',      'Smart 99 load promo'],
-    ['income',  12500.00, 'salary',   'Half-month pay'],
-    ['expense', 3210.00, 'utilities', 'Meralco bill'],
-    ['expense', 640.00,  'food',      'Team lunch, Jollibee'],
-    ['expense', 9000.00, 'rent',      'Upa + association dues'],
-    ['expense', 2000.00, 'savings',   'Auto-deposit to savings account'],
-    ['income',  25000.00, 'salary',   'Salary'],
-    ['expense', 512.75,  'health',    'Pharmacy — maintenance meds'],
-    ['income',  25000.00, 'salary',   'Salary'],
-    ['expense', 120.00,  'transport', 'MRT + jeepney fare'],
-    ['expense', 9000.00, 'rent',      'Upa'],
-    ['income',  25000.00, 'salary',   'Salary'],
-    ['expense', 6500.00, 'education', 'Tuition installment'],
-    ['income',  1500.00, 'gift',      'Pasalubong from Tita']
+  const plan = [ // amounts in whole centavos
+    ['expense', 142050,   'food',      'Groceries run at SM Hypermarket'],
+    ['expense', 28500,    'transport', 'Grab ride to BGC'],
+    ['expense', 9900,     'load',      'Smart 99 load promo'],
+    ['income',  1250000,  'salary',    'Half-month pay'],
+    ['expense', 321000,   'utilities', 'Meralco bill'],
+    ['expense', 64000,    'food',      'Team lunch, Jollibee'],
+    ['expense', 900000,   'rent',      'Upa + association dues'],
+    ['expense', 200000,   'savings',   'Auto-deposit to savings account'],
+    ['income',  2500000,  'salary',    'Salary'],
+    ['expense', 51275,    'health',    'Pharmacy — maintenance meds'],
+    ['income',  2500000,  'salary',    'Salary'],
+    ['expense', 12000,    'transport', 'MRT + jeepney fare'],
+    ['expense', 900000,   'rent',      'Upa'],
+    ['income',  2500000,  'salary',    'Salary'],
+    ['expense', 650000,   'education', 'Tuition installment'],
+    ['income',  150000,   'gift',      'Pasalubong from Tita']
   ];
   const now = new Date();
   return plan.map((row, i) => {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days[i]);
     return {
-      id: uid(), type: row[0], amount: row[1], category: row[2],
+      id: uid(), type: row[0], amountC: row[1], category: row[2],
       note: row[3], date: Dates.iso(d), createdAt: d.getTime(), sample: true
     };
   });
-}
-
-class WalletView {
-  constructor(handlers) {
-    this.scope = $('#period-scope');
-    this.prev = $('#prev-month');
-    this.next = $('#next-month');
-    this.picker = $('#period-picker');
-    this.balance = $('#balance');
-    this.allTime = $('#all-time-balance');
-    this.income = $('#total-income');
-    this.expense = $('#total-expense');
-    this.meter = $('#meter');
-    this.meterOut = $('#meter-out');
-    this.meterIn = $('#meter-in');
-    this.rate = $('#savings-rate');
-    this.trend = $('#trend');
-    this.pickerKey = null;
-
-    this.prev.addEventListener('click', () => handlers.onShift(-1));
-    this.next.addEventListener('click', () => handlers.onShift(1));
-    this.picker.addEventListener('change', () => handlers.onPeriod(this.picker.value));
-    this.trend.addEventListener('click', e => {
-      const col = e.target.closest('.tcol');
-      if (!col) return;
-      handlers.onPeriod(col.dataset.month);
-      const again = $(`.tcol[data-month="${col.dataset.month}"]`, this.trend);
-      if (again) again.focus({ preventScroll: true });
-    });
-  }
-  update(model, state) {
-    const isAll = state.period === 'all';
-    this.scope.textContent = isAll ? ' · all time' : ' · ' + Dates.labelShort(state.period);
-    this.prev.disabled = this.next.disabled = isAll;
-    this.setPicker(model.pickerMonths, state.period, isAll);
-
-    this.animate(this.balance, model.totals.balance);
-    this.balance.classList.toggle('is-negative', model.totals.balance < -0.004);
-    this.animate(this.income, model.totals.income);
-    this.animate(this.expense, model.totals.expense);
-    this.allTime.textContent = Money.peso(model.allBalance);
-
-    const t = model.totals;
-    const pctOut = t.income > 0 ? Math.min(100, t.expense / t.income * 100) : (t.expense > 0 ? 100 : 0);
-    this.meterOut.style.width = pctOut.toFixed(2) + '%';
-    this.meterIn.style.width = (t.income > 0 ? 100 - pctOut : 0).toFixed(2) + '%';
-    this.meter.setAttribute('aria-label', `Spent ${Money.peso(t.expense)} of ${Money.peso(t.income)} income`);
-
-    const rate = t.income > 0 ? Math.round(((t.income - t.expense) / t.income) * 100) : null;
-    if (rate === null) {
-      this.rate.textContent = t.expense > 0 ? 'No income logged' : '—';
-      this.rate.classList.toggle('is-bad', t.expense > 0);
-    } else {
-      this.rate.textContent = rate + '% kept';
-      this.rate.classList.toggle('is-bad', rate < 0);
-    }
-    this.setTrend(model, state);
-  }
-  setPicker(months, selected, isAll) {
-    const key = isAll + '|' + months.join(',');
-    if (key !== this.pickerKey) {
-      this.pickerKey = key;
-      let html = `<option value="all"${isAll ? ' selected' : ''}>All time</option>`;
-      html += months.map(m =>
-        `<option value="${m}"${m === selected ? ' selected' : ''}>${Dates.label(m)}</option>`).join('');
-      this.picker.innerHTML = html;
-    } else if (this.picker.value !== selected) {
-      this.picker.value = selected;
-    }
-  }
-  setTrend(model, state) {
-    const current = Dates.monthKeyOf(new Date());
-    const endKey = state.period !== 'all' &&
-      (state.period > current || state.period < Dates.shift(current, -5))
-      ? state.period : current;
-
-    const cols = [];
-    for (let i = 5; i >= 0; i--) {
-      const key = Dates.shift(endKey, -i);
-      const bucket = model.byMonth.get(key) || { income: 0, expense: 0 };
-      cols.push({ key, income: bucket.income, expense: bucket.expense });
-    }
-    let max = 0;
-    for (const c of cols) max = Math.max(max, c.income, c.expense);
-    max = max || 1;
-
-    this.trend.innerHTML = cols.map(c => {
-      const hIn = Math.max(c.income > 0 ? 4 : 0, (c.income / max) * 100);
-      const hOut = Math.max(c.expense > 0 ? 4 : 0, (c.expense / max) * 100);
-      const empty = c.income === 0 && c.expense === 0;
-      const active = c.key === state.period;
-      const label = Dates.labelShort(c.key);
-      return `<button type="button" class="tcol${active ? ' is-active' : ''}${empty ? ' is-empty' : ''}"` +
-        ` data-month="${c.key}" aria-pressed="${active}"` +
-        ` aria-label="${esc(label)}: in ${Money.peso(c.income)}, out ${Money.peso(c.expense)}">` +
-        '<span class="tbars">' +
-          `<span class="tbar tbar-in" style="height:${hIn.toFixed(1)}%"></span>` +
-          `<span class="tbar tbar-out" style="height:${hOut.toFixed(1)}%"></span>` +
-        '</span>' +
-        `<span class="tlabel">${MONTHS_ABBR[Number(c.key.split('-')[1]) - 1]}</span>` +
-        '</button>';
-    }).join('');
-  }
-  animate(el, target) {
-    if (!el) return;
-    const from = el._shown || 0;
-    cancelAnimationFrame(el._raf);
-    if (reduceMotion || from === target) {
-      el._shown = target;
-      el.textContent = Money.peso(target);
-      return;
-    }
-    const start = performance.now();
-    const dur = 520;
-    const step = now => {
-      const p = Math.min(1, (now - start) / dur);
-      const eased = 1 - Math.pow(1 - p, 3);
-      el._shown = from + (target - from) * eased;
-      el.textContent = Money.peso(el._shown);
-      if (p < 1) el._raf = requestAnimationFrame(step);
-      else { el._shown = target; el.textContent = Money.peso(target); }
-    };
-    el._raf = requestAnimationFrame(step);
-  }
-}
-
-class InsightsView {
-  constructor(handlers) {
-    this.scope = $('#insights-scope');
-    this.list = $('#breakdown');
-    this.empty = $('#breakdown-empty');
-    this.list.addEventListener('click', e => {
-      const row = e.target.closest('.bd-row');
-      if (!row) return;
-      handlers.onToggleCategory(row.dataset.cat);
-      const again = $(`.bd-row[data-cat="${row.dataset.cat}"]`, this.list);
-      if (again) again.focus({ preventScroll: true });
-    });
-  }
-  update(model, state) {
-    this.scope.textContent = state.period === 'all' ? 'All time' : Dates.labelShort(state.period);
-    this.empty.hidden = model.breakdown.length > 0;
-    this.list.innerHTML = model.breakdown.map(r => {
-      const pct = model.totals.expense > 0 ? (r.value / model.totals.expense) * 100 : 0;
-      const active = state.category === r.cat.id;
-      return `<button type="button" class="bd-row${active ? ' is-active' : ''}"` +
-        ` data-cat="${r.cat.id}" aria-pressed="${active}" style="--c:${r.cat.color}">` +
-        `<span class="bd-icon">${icon(r.cat.icon)}</span>` +
-        '<span class="bd-mid">' +
-          `<span class="bd-name">${esc(r.cat.name)}</span>` +
-          `<span class="bd-track"><span class="bd-fill" style="--w:${Math.max(pct, 1.5).toFixed(1)}%"></span></span>` +
-        '</span>' +
-        '<span class="bd-end">' +
-          `<span class="bd-amt num">${Money.peso(r.value)}</span>` +
-          `<span class="bd-pct num">${pct.toFixed(0)}%</span>` +
-        '</span>' +
-        '</button>';
-    }).join('');
-  }
-}
-
-function rowHTML(txn, lastAddedId) {
-  const c = CAT_BY_ID.get(txn.category) || FALLBACK_CAT;
-  const isIn = txn.type === 'income';
-  return `<li class="txn${txn.id === lastAddedId ? ' is-new' : ''}" data-id="${txn.id}">` +
-    `<span class="txn-tile" style="--c:${c.color}">${icon(c.icon)}</span>` +
-    '<span class="txn-main">' +
-      `<span class="txn-note">${esc(txn.note)}</span>` +
-      `<span class="txn-meta">${esc(c.name)}</span>` +
-    '</span>' +
-    `<span class="txn-amt ${isIn ? 'in' : 'out'}">${Money.signed(txn.amount, txn.type)}</span>` +
-    `<button type="button" class="txn-del" data-del="${txn.id}" title="Delete entry" ` +
-      `aria-label="Delete ${esc(txn.note)}, ${Money.signed(txn.amount, txn.type)}">` +
-      `${icon('trash')}</button>` +
-    '</li>';
-}
-
-class LedgerView {
-  constructor(handlers) {
-    this.chips = $('#chips');
-    this.list = $('#ledger-body');
-    this.count = $('#ledger-count');
-    this.ledgerTotal = $('#ledger-total');
-    this.empty = $('#ledger-empty');
-    this.emptyTitle = $('#empty-title');
-    this.emptyText = $('#empty-text');
-    this.clearFilter = $('#clear-filter');
-    this.search = $('#search');
-
-    this.chips.addEventListener('click', e => {
-      const chip = e.target.closest('.chip');
-      if (!chip) return;
-      handlers.onToggleCategory(chip.dataset.cat);
-      const again = $(`.chip[data-cat="${chip.dataset.cat}"]`, this.chips);
-      if (again) again.focus({ preventScroll: true });
-    });
-    this.clearFilter.addEventListener('click', () => handlers.onClearFilters());
-    this.list.addEventListener('click', e => {
-      const del = e.target.closest('[data-del]');
-      if (del) handlers.onDelete(del.dataset.del);
-    });
-    this.empty.addEventListener('click', e => {
-      if (e.target.closest('[data-clear-empty]')) handlers.onClearFilters();
-      else if (e.target.closest('[data-goto-all]')) handlers.onShowAll();
-    });
-  }
-  update(model, state) {
-    let html = `<button type="button" class="chip" data-cat="all" aria-pressed="${state.category === 'all'}">` +
-      `<span>All</span><span class="chip-num">${model.period.length}</span></button>`;
-    for (const id of model.chipIds) {
-      const c = CAT_BY_ID.get(id) || FALLBACK_CAT;
-      html += `<button type="button" class="chip" data-cat="${id}" style="--c:${c.color}"` +
-        ` aria-pressed="${state.category === id}">` +
-        '<span class="chip-dot" aria-hidden="true"></span>' +
-        `${esc(c.name)}<span class="chip-num">${model.chipCounts[id]}</span></button>`;
-    }
-    this.chips.innerHTML = html;
-
-    const filtering = state.category !== 'all' || state.query.trim() !== '';
-    this.clearFilter.hidden = !filtering;
-    if (filtering) {
-      const bits = [];
-      if (state.category !== 'all' && CAT_BY_ID.get(state.category)) bits.push(CAT_BY_ID.get(state.category).name);
-      if (state.query.trim()) bits.push(`"${state.query.trim()}"`);
-      this.clearFilter.innerHTML = icon('close') + `<span>Clear filter · ${esc(bits.join(' + '))}</span>`;
-    }
-
-    this.count.textContent = model.visible.length;
-    this.ledgerTotal.textContent = Money.peso(model.visibleTotals.balance);
-    this.list.textContent = '';
-    this.empty.hidden = true;
-
-    if (!model.visible.length) {
-      this.empty.hidden = false;
-      const nothingAtAll = state.transactions.length === 0;
-      this.emptyTitle.textContent = nothingAtAll ? 'Start your first entry' : 'Nothing matches yet';
-      this.emptyText.textContent = nothingAtAll
-        ? 'Add an income or expense with the form and it lands here, saved in this browser.'
-        : (state.category !== 'all' || state.query
-            ? 'No transactions in this period match the current filters.'
-            : `No entries for ${state.period === 'all' ? 'any period' : Dates.labelShort(state.period)} yet. Use the arrows or the month picker.`);
-      this.empty.querySelectorAll('[data-empty-action]').forEach(b => b.remove());
-      if (!nothingAtAll && (state.category !== 'all' || state.query)) {
-        this.addEmptyAction('data-clear-empty', 'Clear filters');
-      } else if (!nothingAtAll && state.period !== 'all') {
-        this.addEmptyAction('data-goto-all', 'Show all time');
-      }
-      return;
-    }
-
-    const groups = new Map();
-    for (const txn of model.visible) {
-      if (!groups.has(txn.date)) groups.set(txn.date, []);
-      groups.get(txn.date).push(txn);
-    }
-    this.list.innerHTML = [...groups].map(([date, items]) => {
-      const net = Money.round(items.reduce(
-        (acc, x) => acc + (x.type === 'income' ? x.amount : -x.amount), 0));
-      return `<section class="day-group">` +
-        `<h3 class="day-head"><span>${esc(Dates.headline(date))}</span>` +
-        `<span class="day-total">${Money.signed(net, net >= 0 ? 'income' : 'expense')}</span></h3>` +
-        `<ul class="txn-list" role="list">${items.map(t => rowHTML(t, state.lastAdded)).join('')}</ul>` +
-        '</section>';
-    }).join('');
-  }
-  addEmptyAction(attr, label) {
-    this.empty.insertAdjacentHTML('beforeend',
-      `<button type="button" class="ghost-btn" ${attr} data-empty-action>${esc(label)}</button>`);
-  }
 }
 
 class BudgetoApp {
@@ -631,24 +40,58 @@ class BudgetoApp {
     this.toaster = new Toaster($('#toast-stack'));
     this.prefs = this.store.loadPrefs();
     const loaded = this.store.load();
+    /* First use = storage key never existed. Current users (even with an
+       emptied ledger) keep their data and are never shown the welcome. */
+    this.firstUse = !loaded;
     this.state = {
-      transactions: loaded || seedSampleData(),
+      transactions: loaded || [],
       period: Dates.monthKeyOf(new Date()),
       category: 'all',
       query: '',
       lastAdded: null
     };
-    if (!loaded) this.store.save(this.state.transactions);
+    this.editing = null;
+    this.pendingImport = null;
+    this.editingLimit = null;
+    this.editingGoal = null;
 
+    /* Currency and date format are display choices from settings. */
+    Money.setCurrency(this.prefs.currency || 'PHP');
+    this.dayFirst = this.prefs.dateFormat === 'dmy';
+
+    /* Bring repeating entries up to date (idempotent, never duplicates). */
+    if (loaded) {
+      const res = materializeRepeats(this.state.transactions, Dates.monthKeyOf(new Date()));
+      if (res.created.length) {
+        this.state.transactions = res.transactions;
+        this.store.save(this.state.transactions);
+        this.pendingRepeatToast = res.created.length;
+      }
+    }
+
+    this.welcome = $('#welcome');
     this.sampleBar = $('#sample-bar');
     this.sampleClear = $('#sample-clear');
     this.live = $('#live-region');
     this.statCount = $('#stat-count');
     this.statSaved = $('#stat-saved');
     this.dialog = $('#confirm-dialog');
+    this.dialogEdit = $('#edit-dialog');
+    this.dialogImport = $('#import-dialog');
+    this.dialogSamples = $('#samples-dialog');
     this.confirmText = $('#confirm-text');
+    this.fileInput = $('#import-file');
+    this.importEls = {
+      summary: $('#import-summary'),
+      skips: $('#import-skips'),
+      ask: $('#import-ask'),
+      add: $('#import-add'),
+      replace: $('#import-replace'),
+      cancel: $('#import-cancel')
+    };
 
-    this.form = new EntryForm($('#txn-form'));
+    this.form = new EntryForm($('#txn-form'), 'add');
+    this.editForm = new EntryForm($('#edit-form'), 'edit');
     this.theme = new ThemeManager(this.store, $('#theme-toggle'), $$('meta[name="theme-color"]'));
     this.nav = new NavMenu(
       $('#site-nav'), $('#nav-toggle'), $('#nav-panel'),
@@ -657,6 +100,15 @@ class BudgetoApp {
     this.wallet = new WalletView(this.handlers());
     this.insights = new InsightsView(this.handlers());
     this.ledger = new LedgerView(this.handlers());
+    this.goals = new GoalsView({
+      onAdd: () => this.openGoalDialog(),
+      onEdit: id => this.openGoalDialog(id),
+      onRemove: id => this.removeGoal(id)
+    });
+
+    this.dialogLimit = $('#limit-dialog');
+    this.dialogGoal = $('#goal-dialog');
+    this.dialogSettings = $('#settings-dialog');
   }
   handlers() {
     return {
@@ -681,81 +133,29 @@ class BudgetoApp {
         this.ledger.update(m, this.state);
       },
       onShowAll: () => { this.state.period = 'all'; this.render(); },
-      onDelete: id => this.removeTransaction(id)
+      onDelete: id => this.removeTransaction(id),
+      onEdit: id => this.editTransaction(id),
+      onEditLimit: id => this.openLimitDialog(id)
     };
   }
+  limits() { return this.prefs.limits || {}; }
+  goalList() { return this.prefs.goals || []; }
+  /* The roll-up math lives in money.js so it can be tested without a page. */
   model() {
-    const s = this.state;
-    const period = [];
-    const months = new Set();
-    const byMonth = new Map();
-    const byCat = new Map();
-    const counts = {};
-    let income = 0, expense = 0, allIncome = 0, allExpense = 0;
-
-    for (const t of s.transactions) {
-      const mk = Dates.monthKey(t.date);
-      months.add(mk);
-      const isIn = t.type === 'income';
-      if (isIn) allIncome += t.amount; else allExpense += t.amount;
-      let bucket = byMonth.get(mk);
-      if (!bucket) byMonth.set(mk, bucket = { income: 0, expense: 0 });
-      bucket[isIn ? 'income' : 'expense'] += t.amount;
-      if (s.period === 'all' || mk === s.period) {
-        period.push(t);
-        if (isIn) income += t.amount;
-        else {
-          expense += t.amount;
-          byCat.set(t.category, (byCat.get(t.category) || 0) + t.amount);
-        }
-      }
-    }
-
-    const q = s.query.trim().toLowerCase();
-    const visible = period.filter(t => {
-      if (s.category !== 'all' && t.category !== s.category) return false;
-      if (!q) return true;
-      const cat = CAT_BY_ID.get(t.category);
-      return t.note.toLowerCase().includes(q) || (cat && cat.name.toLowerCase().includes(q));
-    }).sort((a, b) => {
-      if (a.date === b.date) return (b.createdAt || 0) - (a.createdAt || 0);
-      return a.date < b.date ? 1 : -1;
-    });
-
-    for (const t of period) counts[t.category] = (counts[t.category] || 0) + 1;
-    if (s.category !== 'all' && !counts[s.category]) counts[s.category] = 0;
-
-    const breakdown = [...byCat]
-      .map(([id, value]) => ({ cat: CAT_BY_ID.get(id) || FALLBACK_CAT, value }))
-      .sort((a, b) => b.value - a.value);
-
-    const monthKeys = [...months, Dates.monthKeyOf(new Date())];
-    if (s.period !== 'all') monthKeys.push(s.period);
-    const pickerMonths = [...new Set(monthKeys)].sort().reverse();
-
-    return {
-      period,
-      totals: Money.totals(period),
-      allBalance: Money.round(allIncome - allExpense),
-      visible,
-      visibleTotals: Money.totals(visible),
-      breakdown,
-      byMonth,
-      chipIds: Object.keys(counts).sort((a, b) => counts[b] - counts[a]),
-      chipCounts: counts,
-      pickerMonths
-    };
+    return computeModel(this.state);
   }
   render() {
     const m = this.model();
+    const opts = { limits: this.limits(), dayFirst: this.dayFirst };
     this.wallet.update(m, this.state);
-    this.insights.update(m, this.state);
-    this.ledger.update(m, this.state);
+    this.insights.update(m, this.state, opts);
+    this.ledger.update(m, this.state, opts);
+    this.goals.update(goalProgress(this.goalList(), this.state.transactions));
     this.renderFooter();
     this.sampleBar.hidden = !this.state.transactions.some(t => t.sample);
     const say = Dates.label(this.state.period) +
-      `: balance ${Money.peso(m.totals.balance)}, income ${Money.peso(m.totals.income)},` +
-      ` expenses ${Money.peso(m.totals.expense)}.`;
+      `: balance ${Money.peso(m.totals.balanceC)}, income ${Money.peso(m.totals.incomeC)},` +
+      ` spent ${Money.peso(m.totals.spentC)}, saved ${Money.peso(m.totals.savedC)}.`;
     if (this.live.textContent !== say) this.live.textContent = say;
   }
   renderFooter() {
@@ -774,6 +174,65 @@ class BudgetoApp {
     p.savedAt = Date.now();
     this.store.savePrefs(p);
   }
+  setPref(key, value) {
+    const p = this.store.loadPrefs();
+    p[key] = value;
+    this.store.savePrefs(p);
+    this.prefs = p;
+  }
+  realEntries() {
+    return this.state.transactions.filter(t => !t.sample);
+  }
+
+  /* ---------- first use ---------- */
+
+  showWelcomeIfNeeded() {
+    if (this.firstUse && this.prefs.onboarded !== true) {
+      this.welcome.hidden = false;
+      $('#welcome-sample').focus();
+    } else {
+      this.welcome.hidden = true;
+    }
+  }
+  startSamples() {
+    this.state.transactions = seedSampleData();
+    this.setPref('onboarded', true);
+    this.welcome.hidden = true;
+    this.persist();
+    this.render();
+    this.toaster.show('Samples loaded — they never appear in exports or backups');
+    this.form.amount.focus();
+  }
+  startFresh() {
+    this.state.transactions = [];
+    this.setPref('onboarded', true);
+    this.welcome.hidden = true;
+    this.persist();
+    this.render();
+    this.toaster.show('Clean slate — ready for your first entry');
+    this.form.amount.focus();
+  }
+
+  /* ---------- samples ---------- */
+
+  removeSamples() {
+    const gone = this.state.transactions.filter(t => t.sample);
+    if (!gone.length) return;
+    this.state.transactions = this.state.transactions.filter(t => !t.sample);
+    this.persist();
+    this.render();
+    this.toaster.show('Samples removed', 'warn', { label: 'Undo', run: () => this.restore(gone) });
+  }
+  /* Never mix samples with real entries silently: ask once, remember the answer. */
+  maybeAskAboutSamples(hadReal) {
+    if (hadReal || this.prefs.samplesKept) return;
+    if (!this.state.transactions.some(t => t.sample)) return;
+    if (typeof this.dialogSamples.showModal !== 'function') return; // no removal without asking
+    this.dialogSamples.showModal();
+  }
+
+  /* ---------- add / edit / delete ---------- */
+
   addTransaction(event) {
     event.preventDefault();
     if (!this.form.validate()) {
@@ -781,15 +240,19 @@ class BudgetoApp {
       if (bad) bad.focus();
       return;
     }
+    const hadReal = this.state.transactions.some(t => !t.sample);
+    const amountC = Money.parseToCentavos(this.form.amount.value);
+    if (!(amountC > 0)) { this.form.validate(); return; }
     const txn = {
       id: uid(),
       type: this.form.type(),
-      amount: Money.round(Money.parse(this.form.amount.value)),
+      amountC,
       category: this.form.category.value,
       date: this.form.date.value,
       note: this.form.note.value.trim(),
       createdAt: Date.now()
     };
+    if (this.form.repeat && this.form.repeat.checked) txn.repeat = 'monthly';
     this.state.transactions.push(txn);
     this.state.lastAdded = txn.id;
     this.persist();
@@ -800,11 +263,78 @@ class BudgetoApp {
     this.state.query = '';
     this.ledger.search.value = '';
 
+    /* A repeat that starts in the past fills in its elapsed months right away. */
+    let repeatsAdded = 0;
+    if (txn.repeat === 'monthly') {
+      const res = materializeRepeats(this.state.transactions, Dates.monthKeyOf(new Date()));
+      if (res.created.length) {
+        this.state.transactions = res.transactions;
+        this.persist();
+        repeatsAdded = res.created.length;
+      }
+    }
+
     this.render();
     this.state.lastAdded = null;
-    this.toaster.show('Added ' + Money.signed(txn.amount, txn.type) + ' · ' +
-      (CAT_BY_ID.get(txn.category) || FALLBACK_CAT).name);
+    this.toaster.show('Added ' + Money.signed(txn.amountC, txn.type) + ' · ' +
+      (CAT_BY_ID.get(txn.category) || FALLBACK_CAT).name +
+      (repeatsAdded ? ` — plus ${repeatsAdded} monthly ${repeatsAdded === 1 ? 'entry' : 'entries'}` : ''));
+    this.maybeAskAboutSamples(hadReal);
     this.form.resetForNextEntry();
+  }
+
+  editTransaction(id) {
+    const txn = this.state.transactions.find(t => t.id === id);
+    if (!txn) return;
+    if (typeof this.dialogEdit.showModal !== 'function') {
+      this.toaster.show('Editing needs a newer browser', 'warn');
+      return;
+    }
+    this.editing = { id, before: Object.assign({}, txn) };
+    this.editForm.setValues(txn);
+    this.dialogEdit.showModal();
+    this.editForm.amount.focus();
+  }
+  onEditSubmit(event) {
+    event.preventDefault();
+    const f = this.editForm;
+    if (!f.validate()) {
+      const bad = f.form.querySelector('[aria-invalid="true"]');
+      if (bad) bad.focus();
+      return;
+    }
+    const editing = this.editing;
+    if (!editing) { this.dialogEdit.close(); return; }
+    const i = this.state.transactions.findIndex(t => t.id === editing.id);
+    if (i === -1) { this.dialogEdit.close(); return; }
+    const amountC = Money.parseToCentavos(f.amount.value);
+    if (!(amountC > 0)) { f.validate(); return; }
+    /* Same id and createdAt — only the editable fields move. */
+    const updated = Object.assign({}, this.state.transactions[i], {
+      type: f.type(),
+      amountC,
+      category: f.category.value,
+      date: f.date.value,
+      note: f.note.value.trim()
+    });
+    if (f.repeat && f.repeat.checked) updated.repeat = 'monthly';
+    else delete updated.repeat;
+    this.state.transactions[i] = updated;
+    this.dialogEdit.close();
+    this.persist();
+    this.render();
+    const btn = $(`[data-edit="${editing.id}"]`, this.ledger.list);
+    if (btn) btn.focus({ preventScroll: true });
+    this.toaster.show('Saved changes to "' + clip(updated.note, 30) + '"',
+      null, { label: 'Undo', run: () => this.undoEdit(editing.before) });
+  }
+  undoEdit(before) {
+    const i = this.state.transactions.findIndex(t => t.id === before.id);
+    if (i === -1) return;
+    this.state.transactions[i] = before;
+    this.persist();
+    this.render();
+    this.toaster.show('Edit undone');
   }
   removeTransaction(id) {
     const row = this.ledger.list.querySelector(`[data-id="${id}"]`);
@@ -815,6 +345,9 @@ class BudgetoApp {
       if (idx === -1) return;
       const pos = $$('[data-del]', this.ledger.list).findIndex(b => b.dataset.del === id);
       const removed = this.state.transactions.splice(idx, 1)[0];
+      /* Deleting one month of a series tells the parent to skip that month,
+         so the next run does not bring it back. */
+      if (removed.seriesId) this.skipSeriesMonth(removed, true);
       this.persist();
       this.render();
       const left = $$('[data-del]', this.ledger.list);
@@ -825,39 +358,310 @@ class BudgetoApp {
   }
   restore(items) {
     this.state.transactions = this.state.transactions.concat(items);
+    for (const it of items) if (it.seriesId) this.skipSeriesMonth(it, false);
     this.persist();
     this.render();
     this.toaster.show('Restored');
   }
-  exportCSV() {
-    if (!this.state.transactions.length) {
-      this.toaster.show('Nothing to export yet', 'warn');
-      return;
-    }
-    const rows = [['Date', 'Type', 'Category', 'Amount PHP', 'Description']];
-    this.state.transactions.slice()
-      .sort((a, b) => a.date === b.date
-        ? (a.createdAt || 0) - (b.createdAt || 0)
-        : (a.date < b.date ? -1 : 1))
-      .forEach(t => {
-        const c = CAT_BY_ID.get(t.category) || FALLBACK_CAT;
-        rows.push([t.date, t.type, c.name, t.amount.toFixed(2), t.note]);
-      });
-    const csv = rows.map(r => r.map(cell => {
-      const s = String(cell).replace(/^([=+\-@\t\r])/, "'$1");
-      return '"' + s.replace(/"/g, '""') + '"';
-    }).join(',')).join('\r\n');
+  /* Book the month of a series occurrence as done (or undone) on its parent. */
+  skipSeriesMonth(entry, skip) {
+    const parent = this.state.transactions.find(t => t.id === entry.seriesId);
+    if (!parent) return;
+    const month = entry.seriesOfMonth || Dates.monthKey(entry.date);
+    const set = new Set(parent.seriesSkipped || []);
+    if (skip) set.add(month); else set.delete(month);
+    if (set.size) parent.seriesSkipped = [...set];
+    else delete parent.seriesSkipped;
+  }
 
-    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  /* ---------- export / backup ---------- */
+
+  downloadBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'budgeto-' + Dates.today() + '.csv';
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  exportCSV() {
+    const real = this.realEntries();
+    if (!real.length) {
+      this.toaster.show(this.state.transactions.length
+        ? 'Sample entries are never exported — no real entries yet'
+        : 'Nothing to export yet', 'warn');
+      return;
+    }
+    /* buildCsv also filters samples — belt and braces. */
+    const csv = buildCsv(this.state.transactions);
+    this.downloadBlob(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }),
+      'budgeto-' + Dates.today() + '.csv');
     this.toaster.show('CSV downloaded');
   }
+  downloadBackup() {
+    const real = this.realEntries();
+    if (!real.length) {
+      this.toaster.show(this.state.transactions.length
+        ? 'Samples are never backed up — no real entries yet'
+        : 'Nothing to back up yet', 'warn');
+      return;
+    }
+    const payload = buildBackupPayload(this.state.transactions, new Date().toISOString());
+    this.downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
+      'budgeto-backup-' + Dates.today() + '.json');
+    this.toaster.show('Backup downloaded — ' + real.length +
+      (real.length === 1 ? ' entry' : ' entries') + '. Keep the file somewhere safe.');
+  }
+
+  /* ---------- import (CSV + backup JSON) ---------- */
+
+  pickFile() {
+    this.fileInput.value = '';
+    this.fileInput.click();
+  }
+  async handleImportFile(file) {
+    if (!file) return;
+    let text;
+    try { text = await file.text(); }
+    catch { this.toaster.show('Could not read that file', 'warn'); return; }
+    const looksJson = /\.json$/i.test(file.name) || /^\s*\{/.test(text);
+    if (looksJson) this.previewBackup(text);
+    else this.previewCsv(text);
+  }
+  previewBackup(text) {
+    const res = parseBackupPayload(text);
+    if (res.error === 'not-json' || res.error === 'not-backup') {
+      this.toaster.show('That file is not a valid Budgeto backup', 'warn');
+      return;
+    }
+    if (res.error === 'newer-version') {
+      this.toaster.show('That backup is from a newer Budgeto — update the app first', 'warn');
+      return;
+    }
+    const rows = res.transactions.map((t, i) => ({
+      label: 'Entry ' + (i + 1) + (t && t.note ? ' · ' + clip(t.note, 32) : ''),
+      raw: t
+    }));
+    this.planImportAndShow(rows, 'json');
+  }
+  previewCsv(text) {
+    const table = parseCSV(text);
+    if (!table.length) { this.toaster.show('That CSV is empty', 'warn'); return; }
+
+    let header = null;
+    const first = table[0].map(c => String(c).trim().toLowerCase());
+    const col = {};
+    if (first.some(c => c === 'date') && first.some(c => c.startsWith('amount'))) {
+      header = table[0];
+      first.forEach((c, i) => {
+        if (c === 'date') col.date = i;
+        else if (c === 'type') col.type = i;
+        else if (c.startsWith('category')) col.category = i;
+        else if (c.startsWith('amount')) col.amount = i;
+        else if (c.startsWith('desc') || c === 'note') col.note = i;
+      });
+    }
+    const pos = { date: 0, type: 1, category: 2, amount: 3, note: 4 };
+    const dataRows = header ? table.slice(1) : table;
+    if (!dataRows.length) { this.toaster.show('That CSV has no entries to import', 'warn'); return; }
+    const rows = dataRows.map((r, i) => {
+      const get = key => {
+        const idx = header ? col[key] : pos[key];
+        return idx == null ? '' : String(r[idx] == null ? '' : r[idx]);
+      };
+      const note = get('note');
+      return {
+        label: 'Row ' + (header ? i + 2 : i + 1) + (note.trim() ? ' · ' + clip(note, 32) : ''),
+        raw: { date: get('date'), type: get('type'), category: get('category'), amount: get('amount'), note }
+      };
+    });
+    this.planImportAndShow(rows, 'csv');
+  }
+  planImportAndShow(rows, source) {
+    this.pendingImport = planImport(rows, source, this.state.transactions, { dayFirst: this.dayFirst });
+    this.renderImportPreview();
+  }
+  renderImportPreview() {
+    const { add, skips, repaired } = this.pendingImport;
+    const bits = [add.length + (add.length === 1 ? ' entry ready to add' : ' entries ready to add')];
+    if (skips.length) bits.push(skips.length + ' skipped');
+    if (repaired) bits.push(repaired + (repaired === 1 ? ' category set to Other' : ' categories set to Other'));
+    this.importEls.summary.textContent =
+      (!add.length && !skips.length) ? 'Nothing importable was found in that file.'
+        : bits.join(' · ') + '.';
+
+    const MAX = 12;
+    this.importEls.skips.innerHTML = skips.slice(0, MAX).map(s =>
+      '<div class="import-skip">' +
+        `<span class="import-skip-row">${esc(s.row)}</span>` +
+        `<span class="import-skip-why">${esc(s.reason)}</span>` +
+      '</div>'
+    ).join('') + (skips.length > MAX ? `<div class="import-more">and ${skips.length - MAX} more…</div>` : '');
+    this.importEls.skips.hidden = !skips.length;
+
+    const empty = add.length === 0;
+    const hasSamples = this.state.transactions.some(t => t.sample);
+    this.importEls.ask.textContent = 'Add these to your current entries, or replace everything?' +
+      (hasSamples ? ' (Sample entries are always kept.)' : '');
+    this.importEls.ask.hidden = empty;
+    this.importEls.add.hidden = empty;
+    this.importEls.replace.hidden = empty;
+
+    this.dialogImport.showModal();
+    (empty ? this.importEls.cancel : this.importEls.add).focus();
+  }
+  applyImport(mode) {
+    const plan = this.pendingImport;
+    if (!plan || !plan.add.length) { this.dialogImport.close(); return; }
+    this.dialogImport.close();
+
+    const hadReal = this.state.transactions.some(t => !t.sample);
+    if (mode === 'replace') {
+      /* Safety copy of everything currently saved, in case of regret. */
+      this.store.saveBackup(this.state.transactions);
+      const samples = this.state.transactions.filter(t => t.sample);
+      this.state.transactions = samples.concat(plan.add);
+    } else {
+      this.state.transactions = this.state.transactions.concat(plan.add);
+    }
+    this.state.category = 'all';
+    this.state.query = '';
+    this.ledger.search.value = '';
+    const newest = plan.add.reduce((a, t) => (!a || t.date > a.date ? t : a), null);
+    if (newest && this.state.period !== 'all') this.state.period = Dates.monthKey(newest.date);
+    this.persist();
+    this.render();
+
+    const n = plan.add.length;
+    this.toaster.show(mode === 'replace'
+      ? 'Replaced your entries — imported ' + n + (n === 1 ? ' entry' : ' entries')
+      : 'Imported ' + n + (n === 1 ? ' entry' : ' entries'));
+    this.maybeAskAboutSamples(hadReal);
+  }
+
+  /* ---------- monthly category limits ---------- */
+
+  openLimitDialog(catId) {
+    const cat = CAT_BY_ID.get(catId);
+    if (!cat) return;
+    this.editingLimit = catId;
+    const limitC = this.limits()[catId];
+    $('#limit-title').textContent = 'Monthly limit · ' + cat.name;
+    $('#limit-sub').textContent = limitC
+      ? 'Limit: ' + Money.peso(limitC) + ' a month. Budgeto warns near it and above it.'
+      : 'Set a spending limit for this category each month.';
+    $('#limit-symbol').textContent = Money.currency().symbol;
+    $('#limit-amount').value = limitC ? Money.fromCentavos(limitC).toFixed(2) : '';
+    $('#limit-remove').hidden = !limitC;
+    this.setLimitError('');
+    if (typeof this.dialogLimit.showModal === 'function') {
+      this.dialogLimit.showModal();
+      $('#limit-amount').focus();
+    }
+  }
+  setLimitError(message) { $('#limit-error').textContent = message || ''; }
+  saveLimit() {
+    const catId = this.editingLimit;
+    if (!catId) return;
+    const raw = $('#limit-amount').value.trim();
+    if (!raw) { this.setLimitError('Enter an amount, or use Remove limit'); return; }
+    const pesos = Money.parse(raw);
+    if (Number.isNaN(pesos) || pesos <= 0) { this.setLimitError('Enter an amount, e.g. 2,500'); return; }
+    if (pesos > AMOUNT_CAP) { this.setLimitError('Keep it under ₱100M'); return; }
+    this.applyLimit(catId, Math.round(pesos * 100));
+  }
+  applyLimit(catId, cents) {
+    const limits = Object.assign({}, this.limits());
+    const cat = CAT_BY_ID.get(catId);
+    if (cents) limits[catId] = cents; else delete limits[catId];
+    this.setPref('limits', limits);
+    if (typeof this.dialogLimit.showModal === 'function' && this.dialogLimit.open) this.dialogLimit.close();
+    this.render();
+    this.toaster.show(cents
+      ? 'Monthly limit set for ' + (cat ? cat.name : 'category')
+      : 'Limit removed', cents ? null : 'warn');
+  }
+
+  /* ---------- savings goals ---------- */
+
+  openGoalDialog(goalId) {
+    const goal = goalId ? this.goalList().find(g => g.id === goalId) : null;
+    this.editingGoal = goalId || null;
+    $('#goal-title').textContent = goal ? 'Edit goal' : 'New savings goal';
+    $('#goal-name').value = goal ? goal.name : '';
+    $('#goal-symbol').textContent = Money.currency().symbol;
+    $('#goal-target').value = goal ? Money.fromCentavos(goal.targetC).toFixed(2) : '';
+    $('#goal-remove').hidden = !goal;
+    $('#goal-name-error').textContent = '';
+    $('#goal-target-error').textContent = '';
+    if (typeof this.dialogGoal.showModal === 'function') {
+      this.dialogGoal.showModal();
+      $('#goal-name').focus();
+    }
+  }
+  saveGoal() {
+    const name = $('#goal-name').value.trim();
+    if (!name) { $('#goal-name-error').textContent = 'Give the goal a name'; $('#goal-name').focus(); return; }
+    const pesos = Money.parse($('#goal-target').value);
+    if (Number.isNaN(pesos) || pesos <= 0) { $('#goal-target-error').textContent = 'Enter a target amount, e.g. 25,000'; $('#goal-target').focus(); return; }
+    if (pesos > AMOUNT_CAP) { $('#goal-target-error').textContent = 'Keep it under ₱100M'; return; }
+    const goals = this.goalList().slice();
+    if (this.editingGoal) {
+      const g = goals.find(x => x.id === this.editingGoal);
+      if (g) { g.name = name; g.targetC = Math.round(pesos * 100); }
+      this.setPref('goals', goals);
+      this.toaster.show('Goal updated');
+    } else {
+      goals.push({ id: uid(), name, targetC: Math.round(pesos * 100), startedOn: Dates.monthKeyOf(new Date()) });
+      this.setPref('goals', goals);
+      this.toaster.show('Goal added — savings deposits count toward it');
+    }
+    if (this.dialogGoal.open) this.dialogGoal.close();
+    this.render();
+  }
+  removeGoal(id) {
+    const goals = this.goalList().slice();
+    const idx = goals.findIndex(g => g.id === id);
+    if (idx === -1) return;
+    const gone = goals.splice(idx, 1)[0];
+    this.setPref('goals', goals);
+    if (this.dialogGoal.open) this.dialogGoal.close();
+    this.render();
+    this.toaster.show('Goal removed', 'warn', {
+      label: 'Undo',
+      run: () => {
+        const back = this.goalList().slice();
+        back.splice(Math.min(idx, back.length), 0, gone);
+        this.setPref('goals', back);
+        this.render();
+      }
+    });
+  }
+
+  /* ---------- settings ---------- */
+
+  openSettings() {
+    const select = $('#currency-select');
+    if (!select.options.length) {
+      select.innerHTML = Object.values(CURRENCIES)
+        .map(c => `<option value="${c.code}">${c.label}</option>`).join('');
+    }
+    select.value = Money.currency().code;
+    $('#datefmt-select').value = this.dayFirst ? 'dmy' : 'mdy';
+    if (typeof this.dialogSettings.showModal === 'function') this.dialogSettings.showModal();
+  }
+  updateCurrencyChip() {
+    const chip = $('#currency-chip');
+    if (!chip) return;
+    const c = Money.currency();
+    chip.textContent = c.symbol + ' ' + c.code;
+    chip.setAttribute('aria-label', 'Currency: ' + c.label.replace(/\s*\([^)]*\)\s*$/, ''));
+  }
+
+  /* ---------- reset ---------- */
+
   clearAll() {
     this.toaster.clear();
     this.state.transactions = [];
@@ -868,19 +672,87 @@ class BudgetoApp {
     this.render();
     this.toaster.show('All entries erased', 'warn');
   }
+
+  /* ---------- wiring ---------- */
+
   bind() {
     this.form.form.addEventListener('submit', e => this.addTransaction(e));
     this.form.date.addEventListener('change', () =>
       this.form.setFieldError(this.form.date, this.form.dateErr, ''));
-    this.sampleClear.addEventListener('click', () => {
-      const gone = this.state.transactions.filter(t => t.sample);
-      this.state.transactions = this.state.transactions.filter(t => !t.sample);
-      this.persist();
-      this.render();
-      this.form.amount.focus();
-      this.toaster.show('Samples removed', 'warn', { label: 'Undo', run: () => this.restore(gone) });
+
+    /* Edit dialog */
+    this.editForm.form.addEventListener('submit', e => this.onEditSubmit(e));
+    this.editForm.date.addEventListener('change', () =>
+      this.editForm.setFieldError(this.editForm.date, this.editForm.dateErr, ''));
+    this.editForm.form.addEventListener('input', e => {
+      const target = e.target;
+      if (target.getAttribute && target.getAttribute('aria-invalid') === 'true') this.editForm.validate();
+    });
+    $('#edit-cancel').addEventListener('click', () => this.dialogEdit.close());
+    this.dialogEdit.addEventListener('click', e => {
+      if (e.target === this.dialogEdit) this.dialogEdit.close();
+    });
+    this.dialogEdit.addEventListener('close', () => { this.editing = null; });
+    $$('input[name="edit-type"]', this.editForm.form).forEach(radio => {
+      radio.addEventListener('change', () =>
+        this.editForm.fillCategories(radio.value === 'income' ? 'salary' : 'food'));
     });
 
+    /* First use */
+    $('#welcome-sample').addEventListener('click', () => this.startSamples());
+    $('#welcome-fresh').addEventListener('click', () => this.startFresh());
+
+    /* Phone Add button: jumps to the form, hides itself while the form is on screen */
+    const fab = $('#fab-add');
+    fab.addEventListener('click', () => {
+      $('#add-entry').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+      this.form.amount.focus({ preventScroll: true });
+    });
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(entries => {
+        fab.classList.toggle('is-idle', entries[0].isIntersecting);
+      }, { threshold: 0.2 }).observe($('#add-entry'));
+    }
+
+    /* Samples */
+    this.sampleClear.addEventListener('click', () => {
+      this.removeSamples();
+      this.form.amount.focus();
+    });
+    $('#samples-keep').addEventListener('click', () => this.setPref('samplesKept', true));
+    $('#samples-remove').addEventListener('click', () => {
+      this.dialogSamples.close();
+      this.removeSamples();
+    });
+
+    /* Monthly category limits */
+    $('#limit-save').addEventListener('click', () => this.saveLimit());
+    $('#limit-remove').addEventListener('click', () => this.applyLimit(this.editingLimit, null));
+    $('#limit-cancel').addEventListener('click', () => this.dialogLimit.close());
+    $('#limit-amount').addEventListener('input', () => this.setLimitError(''));
+    this.dialogLimit.addEventListener('click', e => { if (e.target === this.dialogLimit) this.dialogLimit.close(); });
+
+    /* Savings goals */
+    $('#goal-save').addEventListener('click', () => this.saveGoal());
+    $('#goal-remove').addEventListener('click', () => this.removeGoal(this.editingGoal));
+    $('#goal-cancel').addEventListener('click', () => this.dialogGoal.close());
+    this.dialogGoal.addEventListener('click', e => { if (e.target === this.dialogGoal) this.dialogGoal.close(); });
+
+    /* Settings: currency and date format apply immediately */
+    $('#settings-btn').addEventListener('click', () => this.openSettings());
+    $('#currency-select').addEventListener('change', e => {
+      Money.setCurrency(e.target.value);
+      this.setPref('currency', e.target.value);
+      this.updateCurrencyChip();
+      this.render();
+    });
+    $('#datefmt-select').addEventListener('change', e => {
+      this.dayFirst = e.target.value === 'dmy';
+      this.setPref('dateFormat', e.target.value);
+      this.render();
+    });
+
+    /* Type switch on the add form */
     $$('input[name="type"]', this.form.form).forEach(radio => {
       radio.addEventListener('change', () =>
         this.form.fillCategories(radio.value === 'income' ? 'salary' : 'food'));
@@ -906,7 +778,24 @@ class BudgetoApp {
       }, 140);
     });
 
+    /* Export / backup / import / restore */
     $('#export-btn').addEventListener('click', () => this.exportCSV());
+    $('#backup-btn').addEventListener('click', () => this.downloadBackup());
+    $('#import-csv-btn').addEventListener('click', () => this.pickFile());
+    $('#restore-btn').addEventListener('click', () => this.pickFile());
+    this.fileInput.addEventListener('change', () => {
+      const f = this.fileInput.files && this.fileInput.files[0];
+      this.fileInput.value = '';
+      if (f) this.handleImportFile(f);
+    });
+    this.importEls.add.addEventListener('click', () => this.applyImport('add'));
+    this.importEls.replace.addEventListener('click', () => this.applyImport('replace'));
+    this.importEls.cancel.addEventListener('click', () => this.dialogImport.close());
+    this.dialogImport.addEventListener('click', e => {
+      if (e.target === this.dialogImport) this.dialogImport.close();
+    });
+    this.dialogImport.addEventListener('close', () => { this.pendingImport = null; });
+
     $('#clear-btn').addEventListener('click', () => {
       if (!this.state.transactions.length) {
         this.toaster.show('Nothing to reset', 'warn');
@@ -933,13 +822,23 @@ class BudgetoApp {
       if (document.hidden || day === Dates.today()) return;
       if (this.form.date.value === day) this.form.date.value = Dates.today();
       day = Dates.today();
+      /* a new day can mean a new month: catch up on repeating entries */
+      const res = materializeRepeats(this.state.transactions, Dates.monthKeyOf(new Date()));
+      if (res.created.length) {
+        this.state.transactions = res.transactions;
+        this.persist();
+        this.toaster.show('Added ' + res.created.length +
+          (res.created.length === 1 ? ' monthly entry' : ' monthly entries'));
+      }
       this.render();
     });
 
     document.addEventListener('keydown', e => {
       const tag = (document.activeElement || {}).tagName || '';
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      if (this.dialog.open || /^(INPUT|SELECT|TEXTAREA)$/.test(tag)) return;
+      const dialogOpen = this.dialog.open || this.dialogEdit.open ||
+        this.dialogImport.open || this.dialogSamples.open;
+      if (dialogOpen || /^(INPUT|SELECT|TEXTAREA)$/.test(tag)) return;
       if (e.key === 'ArrowLeft') { e.preventDefault(); this.wallet.prev.click(); }
       if (e.key === 'ArrowRight') { e.preventDefault(); this.wallet.next.click(); }
       if (e.key === '/') { e.preventDefault(); this.ledger.search.focus(); }
@@ -956,10 +855,19 @@ class BudgetoApp {
   init() {
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     this.theme.apply(this.prefs.theme || (prefersDark ? 'dark' : 'light'), false);
+    this.updateCurrencyChip();
     this.form.date.value = Dates.today();
     this.form.fillCategories('food');
+    this.editForm.fillCategories('food');
     this.bind();
+    this.showWelcomeIfNeeded();
     this.render();
+    if (this.pendingRepeatToast) {
+      const n = this.pendingRepeatToast;
+      this.toaster.show('Filled in ' + n + (n === 1 ? ' monthly entry' : ' monthly entries') +
+        ' from your repeating entries');
+      this.pendingRepeatToast = null;
+    }
   }
 }
 
@@ -967,4 +875,13 @@ if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => new BudgetoApp().init());
 } else {
   new BudgetoApp().init();
+}
+
+/* Installable + offline on the published site. A folder opened with file://
+   never registers a service worker — it simply keeps working as-is. */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+    navigator.serviceWorker.register('sw.js').catch(() => { /* offline still works via cache */ });
+  });
 }
