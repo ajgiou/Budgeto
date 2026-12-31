@@ -6,6 +6,11 @@
 <meta name="color-scheme" content="light dark">
 <meta name="description" content="Budgeto — a tiny, offline-friendly Philippine peso budget tracker.">
 <title>Budgeto · Peso Budget Tracker</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="Budgeto · Peso Budget Tracker">
+<meta property="og:description" content="A tiny, offline-friendly Philippine peso budget tracker.">
+<meta property="og:image" content="https://ajgiou.github.io/Budgeto/icons/preview.png">
+<meta name="twitter:card" content="summary_large_image">
 
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230038a8'/><text x='16' y='23' font-size='20' font-family='monospace' fill='white' text-anchor='middle'>₱</text></svg>">
 <link rel="manifest" href="manifest.webmanifest">
@@ -266,9 +271,10 @@
       <p class="card-note" id="insights-scope">This month</p>
     </header>
     <div class="breakdown" id="breakdown"></div>
-    <p class="empty-inline" id="breakdown-empty" hidden>
-      <span class="empty-dot" aria-hidden="true"></span> No expenses recorded for this period yet.
-    </p>
+    <div class="empty-inline" id="breakdown-empty" hidden>
+      <span class="empty-dot" aria-hidden="true"></span><span id="breakdown-empty-text"></span>
+      <button type="button" class="mini-btn" id="breakdown-all">Show all time</button>
+    </div>
   </section>
 
   <section class="card ledger reveal" id="ledger" aria-labelledby="ledger-title">
@@ -512,6 +518,18 @@
     </div>
     <div class="dialog-actions">
       <button type="submit" class="submit-btn" id="settings-done">Done</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="csv-dialog" class="dialog" aria-labelledby="csv-title">
+  <form method="dialog" class="dialog-body">
+    <h2 id="csv-title" class="dialog-title">Import CSV</h2>
+    <p class="dialog-text">The first row must name these columns, with commas between them: <code>Date, Type, Category, Amount, Description</code>.</p>
+    <p class="dialog-text">Date: 2026-12-30 or 12/30/2026. Type: income or expense. Amount: 250 or 1,200.50.</p>
+    <div class="dialog-actions">
+      <button type="submit" class="ghost-btn">Cancel</button>
+      <button type="button" class="submit-btn" id="csv-choose">Choose file</button>
     </div>
   </form>
 </dialog>

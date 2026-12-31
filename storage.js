@@ -91,6 +91,9 @@ class Store {
       return true;
     } catch { return false; }
   }
+  clearBackup() {
+    try { this.storage.removeItem(TXN_BACKUP_KEY); } catch { /* best effort */ }
+  }
   loadPrefs() {
     if (!this.storage) return {};
     try { return JSON.parse(this.storage.getItem(PREF_KEY) || '{}') || {}; }

@@ -88,7 +88,7 @@ class NavMenu {
     this.root = root;
     this.toggle = toggle;
     this.links = $$('a', panel);
-    this.desktop = window.matchMedia('(min-width: 760px)');
+    this.desktop = window.matchMedia('(min-width: 940px)');
 
     toggle.addEventListener('click', () => this.setOpen(!root.classList.contains('is-open')));
     this.links.forEach(link => link.addEventListener('click', () => this.setOpen(false)));
@@ -379,6 +379,9 @@ class InsightsView {
     this.scope = $('#insights-scope');
     this.list = $('#breakdown');
     this.empty = $('#breakdown-empty');
+    this.emptyText = $('#breakdown-empty-text');
+    this.showAll = $('#breakdown-all');
+    this.showAll.addEventListener('click', () => handlers.onShowAll());
     this.list.addEventListener('click', e => {
       const limitBtn = e.target.closest('[data-limit]');
       if (limitBtn) { handlers.onEditLimit(limitBtn.dataset.limit); return; }
@@ -394,6 +397,12 @@ class InsightsView {
     const monthly = state.period !== 'all';
     this.scope.textContent = state.period === 'all' ? 'All time' : Dates.labelShort(state.period);
     this.empty.hidden = model.breakdown.length > 0;
+    const elsewhere = state.period !== 'all' && [...model.byMonth.values()].some(b => b.expense > 0);
+    const when = state.period === 'all' ? 'yet' : 'in ' + Dates.labelShort(state.period);
+    this.emptyText.textContent = `No spending ${when}.` +
+      (model.totals.savedC ? ' Savings show under Saved, not here.' : '') +
+      (elsewhere ? ' Other months have spending.' : '');
+    this.showAll.hidden = !elsewhere;
     let near = 0, over = 0;
     this.list.innerHTML = model.breakdown.map(r => {
       const spent = model.totals.spentC;
@@ -414,8 +423,8 @@ class InsightsView {
       const limitBtn = monthly
         ? `<button type="button" class="bd-limit${limitC ? ' has-limit' : ''}" data-limit="${r.cat.id}"` +
           ` title="${limitC ? 'Change' : 'Set'} monthly limit"` +
-          ` aria-label="${limitC ? 'Change' : 'Set'} monthly limit for ${esc(r.cat.name)}">` +
-          `${icon('gauge')}</button>`
+          ` aria-label="${limitC ? 'Edit' : 'Set'} limit for ${esc(r.cat.name)}, monthly">` +
+          `${icon('gauge')}<span>${limitC ? 'Edit' : 'Set'} limit</span></button>`
         : '';
       return '<div class="bd-row-wrap">' +
         `<button type="button" class="bd-row${active ? ' is-active' : ''}"` +

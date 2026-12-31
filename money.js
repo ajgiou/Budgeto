@@ -282,7 +282,7 @@ function parseBackupPayload(text) {
     return { error: 'not-backup' };
   }
   if (typeof obj.version === 'number' && obj.version > 2) return { error: 'newer-version' };
-  return { transactions: obj.transactions };
+  return { transactions: obj.transactions, plans: cleanPlans(obj) };
 }
 
 const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -435,11 +435,23 @@ function buildCsv(transactions) {
   return rows.map(r => r.map(csvEscapeCell).join(',')).join('\r\n');
 }
 
-function buildBackupPayload(transactions, exportedAt) {
+/* Keeps only usable limits and goals from a backup file. */
+function cleanPlans(obj) {
+  const cents = n => Number.isInteger(n) && n > 0 && n <= AMOUNT_CAP * 100;
+  const limits = {};
+  for (const [id, v] of Object.entries((obj && obj.limits) || {})) if (CAT_BY_ID.has(id) && cents(v)) limits[id] = v;
+  const goals = (Array.isArray(obj && obj.goals) ? obj.goals : []).filter(g => g && /^[\w-]+$/.test(g.id) &&
+    typeof g.name === 'string' && cents(g.targetC) && MONTH_KEY_RE.test(g.startedOn))
+    .map(g => ({ id: g.id, name: g.name.slice(0, 40), targetC: g.targetC, startedOn: g.startedOn }));
+  return { limits, goals };
+}
+
+function buildBackupPayload(transactions, exportedAt, prefs) {
   return {
     app: 'budgeto',
     version: 2,
     exportedAt,
+    ...cleanPlans(prefs),
     transactions: sortedForExport(transactions).map(t => ({
       id: t.id, type: t.type, amountC: t.amountC, category: t.category,
       date: t.date, note: t.note, createdAt: t.createdAt,

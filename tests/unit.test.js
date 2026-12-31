@@ -356,4 +356,10 @@ ok('backup import restores a series parent', (() => {
   return r.txn.repeat === 'monthly' && !r.txn.seriesId;
 })());
 
+ok('backup keeps goals and limits, drops junk', (() => {
+  const prefs = { limits: { food: 500, nope: 1 }, goals: [{ id: 'g1', name: 'Fund', targetC: 900, startedOn: '2026-12' }, { id: 'bad' }] };
+  const r = parseBackupPayload(JSON.stringify(buildBackupPayload([], 'x', prefs)));
+  return JSON.stringify(r.plans.limits) === '{"food":500}' && r.plans.goals.length === 1;
+})());
+
 console.log('UNIT OK —', n, 'assertions passed (money, dates, totals, migration, import, export, repeats, limits, goals, currency)');
