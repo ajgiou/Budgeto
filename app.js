@@ -919,6 +919,21 @@ class BudgetoApp {
     this.form.fillCategories('food');
     this.editForm.fillCategories('food');
     this.bind();
+    /* Skip link and section menu: scroll and move focus, keep "#..." out of the URL. */
+    const dropHash = () => history.replaceState(history.state, '', location.pathname + location.search);
+    document.addEventListener('click', e => {
+      const link = e.target.closest('a[href^="#"]');
+      const target = link && document.getElementById(link.hash.slice(1));
+      if (!target) return;
+      e.preventDefault();
+      if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+      target.scrollIntoView();
+    });
+    /* An old link or bookmark can still carry a hash: go there, then remove it. */
+    const start = document.getElementById(location.hash.slice(1));
+    if (start) { start.scrollIntoView(); dropHash(); }
+    window.addEventListener('hashchange', () => { if (location.hash) dropHash(); });
     this.showWelcomeIfNeeded();
     this.render();
     if (this.pendingRepeatToast) {

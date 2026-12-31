@@ -23,6 +23,7 @@
 }
 
 :root {
+  color-scheme: light;
   --paper:        #f2f3f5;
   --paper-2:      #e9ebef;
   --surface:      #ffffff;
@@ -495,7 +496,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .date-wrap .cal { display: none; }
 #txn-form input[type="date"], #edit-form input[type="date"] { font-family: var(--font-num); padding-left: 13px; min-width: 0; }
 ::-webkit-calendar-picker-indicator { opacity: .45; cursor: pointer; filter: grayscale(1); }
-[data-theme="dark"] ::-webkit-calendar-picker-indicator { filter: invert(1); opacity: .5; }
+[data-theme="dark"] ::-webkit-calendar-picker-indicator { opacity: .7; }
 
 .help { font-size: 11.5px; color: var(--ink-3); }
 .error { font-size: 12.5px; color: var(--expense); font-weight: 600; min-height: 0; }
