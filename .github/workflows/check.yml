@@ -21,6 +21,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      # tests/browser.test.js requires the playwright and axe-core packages
+      # from devDependencies; npm ci installs exactly the locked versions and
+      # makes `npx playwright install` below use the same pinned version.
+      - name: Install dev dependencies
+        run: npm ci
       - name: App files exist
         run: |
           test -s index.html
