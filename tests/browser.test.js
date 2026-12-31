@@ -386,6 +386,8 @@ test('settings: currency changes the symbol without converting; date format reor
   await page.waitForTimeout(300);
   const head = await page.textContent('.day-head');
   assert.ok(/\d{1,2} Dec/.test(head), 'day-first headline: ' + head);
+  await page.click('#settings-done');
+  await page.waitForTimeout(150);
   await page.reload(); await page.waitForTimeout(1000); // let the count-up animation settle
   assert.strictEqual(await page.textContent('#balance'), '$20,332.75', 'currency persists after reload');
   await addEntry(page, { amount: '5', note: 'Real entry for export' });

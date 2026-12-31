@@ -574,6 +574,7 @@ ul { margin: 0; padding: 0; list-style: none; }
   font-size: 12px; font-weight: 700; color: var(--ink-3);
   letter-spacing: .05em; text-transform: uppercase;
   position: sticky; top: 65px; background: var(--surface); z-index: 1;
+  pointer-events: none;
 }
 .day-head .day-total { font-family: var(--font-num); color: var(--ink-2); letter-spacing: -.02em; text-transform: none; }
 .txn-list { display: grid; }
