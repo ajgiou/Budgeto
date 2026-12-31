@@ -8,17 +8,15 @@
 <title>Budgeto · Peso Budget Tracker</title>
 
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230038a8'/><text x='16' y='23' font-size='20' font-family='monospace' fill='white' text-anchor='middle'>₱</text></svg>">
-
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@500;600&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@500;600&display=swap" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@500;600&display=swap"></noscript>
+<link rel="manifest" href="manifest.webmanifest">
 
 <meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="styles.css">
 <script>try{var t=(JSON.parse(localStorage.getItem('budgeto.prefs.v1'))||{}).theme;document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+<script src="money.js" defer></script>
+<script src="storage.js" defer></script>
+<script src="screens.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -39,6 +37,7 @@
   <symbol id="ic-gift" viewBox="0 0 24 24"><path d="M4 11.4h16v7.8a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 19.2z"/><path d="M3.2 7.4h17.6v4H3.2z"/><path d="M12 7.4v13.6"/><path d="M12 7.4C10.2 4.2 6.2 4.6 6.2 6.7c0 1.6 2.9 1.9 5.8.7ZM12 7.4c1.8-3.2 5.8-2.8 5.8-.7 0 1.6-2.9 1.9-5.8.7Z"/></symbol>
   <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="ic-trash" viewBox="0 0 24 24"><path d="M4 6.6h16"/><path d="M9.4 6.6V4.9a1.5 1.5 0 0 1 1.5-1.5h2.2a1.5 1.5 0 0 1 1.5 1.5v1.7"/><path d="M6.4 6.6 7.3 20a1.6 1.6 0 0 0 1.6 1.5h6.2A1.6 1.6 0 0 0 16.7 20l.9-13.4"/><path d="M10.5 10.4v6.6M13.5 10.4v6.6"/></symbol>
+  <symbol id="ic-edit" viewBox="0 0 24 24"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4.4 1.1L3.7 15.7Z"/><path d="M13.5 20h7"/></symbol>
   <symbol id="ic-left" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
   <symbol id="ic-right" viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5"/></symbol>
   <symbol id="ic-down" viewBox="0 0 24 24"><path d="M5.5 9 12 15.5 18.5 9"/></symbol>
@@ -51,8 +50,11 @@
   <symbol id="ic-check" viewBox="0 0 24 24"><path d="M4.5 12.5l5 5 10-11"/></symbol>
   <symbol id="ic-undo" viewBox="0 0 24 24"><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H8"/><path d="M7.5 5.5 4 9l3.5 3.5"/></symbol>
   <symbol id="ic-download" viewBox="0 0 24 24"><path d="M12 3.5v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 18.5v1a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-1"/></symbol>
+  <symbol id="ic-upload" viewBox="0 0 24 24"><path d="M12 15.5V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M4.5 18.5v1a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-1"/></symbol>
   <symbol id="ic-calendar" viewBox="0 0 24 24"><rect x="3.4" y="5.4" width="17.2" height="15.2" rx="2.4"/><path d="M3.4 10h17.2M8.4 3.4v4M15.6 3.4v4"/></symbol>
   <symbol id="ic-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="ic-sliders" viewBox="0 0 24 24"><path d="M4 7.4h16M4 16.6h16"/><circle cx="9.4" cy="7.4" r="2.3"/><circle cx="14.6" cy="16.6" r="2.3"/></symbol>
+  <symbol id="ic-gauge" viewBox="0 0 24 24"><path d="M4 15a8 8 0 1 1 16 0"/><path d="M4 15h16"/><path d="m12 15 3.5-4.2"/></symbol>
 </svg>
 
 <a class="skip-link" href="#main">Skip to content</a>
@@ -79,7 +81,10 @@
       </ul>
     </nav>
     <div class="masthead-tools">
-      <span class="currency-chip" aria-label="Currency: Philippine Peso">₱ PHP</span>
+      <span class="currency-chip" id="currency-chip" aria-label="Currency: Philippine Peso">₱ PHP</span>
+      <button type="button" id="settings-btn" class="icon-btn" aria-label="Open settings" title="Settings">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-sliders"></use></svg>
+      </button>
       <button type="button" id="theme-toggle" class="icon-btn" aria-label="Switch to dark theme" title="Switch theme">
         <svg class="ico ico-theme-sun" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-sun"></use></svg>
         <svg class="ico ico-theme-moon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-moon"></use></svg>
@@ -89,6 +94,19 @@
 </header>
 
 <main id="main" class="shell layout" tabindex="-1">
+  <section class="card welcome reveal" id="welcome" aria-labelledby="welcome-title" hidden>
+    <h2 id="welcome-title" class="welcome-title">Kumusta! Welcome to Budgeto</h2>
+    <p class="welcome-text">This is your peso notebook — everything stays in this browser, walang bayad, no accounts. Want to look around with example entries first, or start with a clean slate?</p>
+    <div class="welcome-actions">
+      <button type="button" class="submit-btn" id="welcome-sample">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-plus"></use></svg>
+        <span>Try sample data</span>
+      </button>
+      <button type="button" class="ghost-btn" id="welcome-fresh">Start fresh</button>
+    </div>
+    <p class="welcome-note">Sample entries are just for looking around — they never mix into your exports or backups.</p>
+  </section>
+
   <div class="sample-bar" id="sample-bar" hidden><span>You are viewing sample data.</span><button type="button" class="ghost-btn" id="sample-clear">Remove samples</button></div>
 
   <section class="card wallet reveal" id="overview" aria-labelledby="wallet-title">
@@ -124,22 +142,28 @@
           <span class="flow-icon" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-out"></use></svg></span>
           <span class="flow-copy"><small>Money out</small><strong class="num" id="total-expense">₱0.00</strong></span>
         </div>
+        <div class="flow-item flow-saved">
+          <span class="flow-icon" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-savings"></use></svg></span>
+          <span class="flow-copy"><small>Saved</small><strong class="num" id="total-saved">₱0.00</strong></span>
+        </div>
       </div>
     </div>
 
     <div class="wallet-side">
       <div class="meter-wrap">
         <div class="meter-top">
-          <span class="meter-label">Income spent</span>
+          <span class="meter-label">Income kept</span>
           <span class="meter-rate num" id="savings-rate">—</span>
         </div>
-        <div class="meter" id="meter" role="img" aria-label="Ratio of money out versus money in">
+        <div class="meter" id="meter" role="img" aria-label="How income splits into spent, saved and kept">
           <span class="meter-fill-out" id="meter-out"></span>
+          <span class="meter-fill-saved" id="meter-saved"></span>
           <span class="meter-fill-in" id="meter-in"></span>
         </div>
         <ul class="meter-legend">
           <li><i class="dot dot-out" aria-hidden="true"></i>Spent</li>
-          <li><i class="dot dot-in" aria-hidden="true"></i>Left</li>
+          <li><i class="dot dot-saved" aria-hidden="true"></i>Saved</li>
+          <li><i class="dot dot-in" aria-hidden="true"></i>Kept</li>
         </ul>
       </div>
 
@@ -150,13 +174,22 @@
         </div>
         <div class="trend" id="trend"></div>
       </div>
+
+      <div class="goals-block">
+        <div class="trend-head">
+          <h3 class="mini-title">Savings goals</h3>
+          <button type="button" class="mini-btn" id="goal-add">+ Add goal</button>
+        </div>
+        <div class="goals" id="goals"></div>
+        <p class="empty-inline" id="goals-empty" hidden><span class="empty-dot" aria-hidden="true"></span> No goals yet — savings deposits count toward them.</p>
+      </div>
     </div>
   </section>
 
   <section class="card composer reveal" id="add-entry" aria-labelledby="composer-title">
     <header class="card-head">
       <h2 id="composer-title" class="card-title">Add an entry</h2>
-      <span class="card-flag" id="form-flag">Expense</span>
+      <span class="card-flag" data-f="flag" id="form-flag">Expense</span>
     </header>
 
     <form id="txn-form" novalidate autocomplete="off">
@@ -180,41 +213,49 @@
         <div class="amount-wrap">
           <span class="amount-prefix" aria-hidden="true">₱</span>
           <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" maxlength="16" enterkeyhint="done"
-                 placeholder="0.00" class="num" aria-describedby="amount-error amount-help" required>
+                 placeholder="0.00" class="num" aria-describedby="amount-error amount-help" data-f="amount" required>
         </div>
         <p class="help" id="amount-help">More than 0, up to 2 decimals.</p>
-        <p class="error" id="amount-error" role="alert"></p>
+        <p class="error" id="amount-error" role="alert" data-e="amount"></p>
       </div>
 
       <div class="field-row">
         <div class="field">
           <label class="field-label" for="category">Category</label>
           <div class="select-wrap">
-            <select id="category" name="category"></select>
+            <select id="category" name="category" data-f="category"></select>
             <svg class="ico chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-down"></use></svg>
           </div>
         </div>
         <div class="field">
           <label class="field-label" for="date">Date</label>
           <div class="date-wrap">
-            <input id="date" name="date" type="date" min="2000-01-01" max="2100-12-31" aria-describedby="date-error" required>
+            <input id="date" name="date" type="date" min="2000-01-01" max="2100-12-31" aria-describedby="date-error" data-f="date" required>
             <svg class="ico cal" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-calendar"></use></svg>
           </div>
-          <p class="error" id="date-error" role="alert"></p>
+          <p class="error" id="date-error" role="alert" data-e="date"></p>
         </div>
+      </div>
+
+      <div class="repeat-field">
+        <label class="repeat-row">
+          <input type="checkbox" data-f="repeat">
+          <span>Repeat monthly</span>
+        </label>
+        <p class="help repeat-help">Budgeto adds this entry again on the same day every month.</p>
       </div>
 
       <div class="field">
         <label class="field-label" for="note">Description <span class="req" aria-hidden="true">*</span></label>
         <input id="note" name="note" type="text" maxlength="90" autocomplete="off"
-               placeholder="Jeepney fare to Quezon City" aria-describedby="note-error note-help" required>
+               placeholder="Jeepney fare to Quezon City" aria-describedby="note-error note-help" data-f="note" required>
         <p class="help" id="note-help">A few words so you remember it later.</p>
-        <p class="error" id="note-error" role="alert"></p>
+        <p class="error" id="note-error" role="alert" data-e="note"></p>
       </div>
 
       <button type="submit" class="submit-btn" id="submit-btn">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-plus"></use></svg>
-        <span id="submit-label">Add expense</span>
+        <span id="submit-label" data-f="submit-label">Add expense</span>
       </button>
     </form>
   </section>
@@ -271,13 +312,209 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-download"></use></svg>
         Export CSV
       </button>
+      <button type="button" class="ghost-btn" id="backup-btn">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-download"></use></svg>
+        Download backup
+      </button>
+      <button type="button" class="ghost-btn" id="import-csv-btn">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-upload"></use></svg>
+        Import CSV
+      </button>
+      <button type="button" class="ghost-btn" id="restore-btn">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-upload"></use></svg>
+        Restore backup
+      </button>
       <button type="button" class="ghost-btn danger" id="clear-btn">Reset data</button>
     </div>
   </div>
   <p class="foot-privacy">Everything stays in this browser — <code>localStorage</code> only, no accounts, no servers.</p>
 </footer>
 
+<input type="file" id="import-file" accept=".csv,.json,text/csv,application/json,text/plain" hidden>
+
+<button type="button" class="fab" id="fab-add" aria-label="Add an entry" title="Add an entry">
+  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-plus"></use></svg>
+</button>
+
 <div id="toast-stack" class="toasts" role="status" aria-live="polite"></div>
+
+<dialog id="edit-dialog" class="dialog" aria-labelledby="edit-title">
+  <div class="dialog-body">
+    <header class="card-head dialog-head">
+      <h2 id="edit-title" class="dialog-title">Edit entry</h2>
+      <span class="card-flag" data-f="flag">Expense</span>
+    </header>
+    <form id="edit-form" novalidate autocomplete="off">
+      <fieldset class="seg-field">
+        <legend class="sr-only">Entry type</legend>
+        <div class="seg" data-type="expense">
+          <label class="seg-opt">
+            <input type="radio" name="edit-type" value="expense" checked>
+            <span>Expense</span>
+          </label>
+          <label class="seg-opt">
+            <input type="radio" name="edit-type" value="income">
+            <span>Income</span>
+          </label>
+          <span class="seg-thumb" aria-hidden="true"></span>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label class="field-label" for="edit-amount">Amount <span class="req" aria-hidden="true">*</span></label>
+        <div class="amount-wrap">
+          <span class="amount-prefix" aria-hidden="true">₱</span>
+          <input id="edit-amount" type="text" inputmode="decimal" autocomplete="off" maxlength="16" enterkeyhint="done"
+                 placeholder="0.00" class="num" aria-describedby="edit-amount-error" data-f="amount" required>
+        </div>
+        <p class="error" id="edit-amount-error" role="alert" data-e="amount"></p>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label class="field-label" for="edit-category">Category</label>
+          <div class="select-wrap">
+            <select id="edit-category" data-f="category"></select>
+            <svg class="ico chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-down"></use></svg>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="edit-date">Date</label>
+          <div class="date-wrap">
+            <input id="edit-date" type="date" min="2000-01-01" max="2100-12-31" aria-describedby="edit-date-error" data-f="date" required>
+            <svg class="ico cal" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-calendar"></use></svg>
+          </div>
+          <p class="error" id="edit-date-error" role="alert" data-e="date"></p>
+        </div>
+      </div>
+
+      <div class="repeat-field" id="edit-repeat-row">
+        <label class="repeat-row">
+          <input type="checkbox" data-f="repeat">
+          <span>Repeat monthly</span>
+        </label>
+        <p class="help repeat-help">Budgeto adds this entry again on the same day every month.</p>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="edit-note">Description <span class="req" aria-hidden="true">*</span></label>
+        <input id="edit-note" type="text" maxlength="90" autocomplete="off"
+               placeholder="What was this for?" aria-describedby="edit-note-error" data-f="note" required>
+        <p class="error" id="edit-note-error" role="alert" data-e="note"></p>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" class="ghost-btn" id="edit-cancel">Cancel</button>
+        <button type="submit" class="submit-btn">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-check"></use></svg>
+          <span data-f="submit-label">Save changes</span>
+        </button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="import-dialog" class="dialog" aria-labelledby="import-title">
+  <div class="dialog-body">
+    <h2 id="import-title" class="dialog-title">Import entries</h2>
+    <p class="dialog-text" id="import-summary"></p>
+    <div class="import-list" id="import-skips" aria-label="Rows that will be skipped" hidden></div>
+    <p class="dialog-text" id="import-ask">Add these to your current entries, or replace everything?</p>
+    <div class="dialog-actions">
+      <button type="button" class="ghost-btn" id="import-cancel">Cancel</button>
+      <button type="button" class="submit-btn" id="import-add">Add to current</button>
+      <button type="button" class="submit-btn danger" id="import-replace">Replace all</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="samples-dialog" class="dialog" aria-labelledby="samples-title">
+  <form method="dialog" class="dialog-body">
+    <h2 id="samples-title" class="dialog-title">Keep the sample entries?</h2>
+    <p class="dialog-text">Your entry is saved. Samples never go into exports or backups — keep them in your ledger, or clear them out?</p>
+    <div class="dialog-actions">
+      <button type="submit" class="ghost-btn" id="samples-keep">Keep samples</button>
+      <button type="button" class="submit-btn" id="samples-remove">Remove samples</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="limit-dialog" class="dialog" aria-labelledby="limit-title">
+  <form method="dialog" class="dialog-body" id="limit-form" novalidate>
+    <h2 id="limit-title" class="dialog-title">Monthly limit</h2>
+    <p class="dialog-text" id="limit-sub">Set a spending limit for this category each month.</p>
+    <div class="field">
+      <label class="field-label" for="limit-amount">Limit <span class="req" aria-hidden="true">*</span></label>
+      <div class="amount-wrap">
+        <span class="amount-prefix" id="limit-symbol" aria-hidden="true">₱</span>
+        <input id="limit-amount" type="text" inputmode="decimal" autocomplete="off" maxlength="16"
+               placeholder="0.00" class="num" aria-describedby="limit-error">
+      </div>
+      <p class="help">Budgeto warns at 80% of the limit and when it is passed.</p>
+      <p class="error" id="limit-error" role="alert"></p>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="ghost-btn" id="limit-cancel">Cancel</button>
+      <button type="button" class="ghost-btn danger" id="limit-remove" hidden>Remove limit</button>
+      <button type="button" class="submit-btn" id="limit-save">Save limit</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="goal-dialog" class="dialog" aria-labelledby="goal-title">
+  <form method="dialog" class="dialog-body" id="goal-form" novalidate>
+    <h2 id="goal-title" class="dialog-title">Savings goal</h2>
+    <div class="field">
+      <label class="field-label" for="goal-name">Goal name <span class="req" aria-hidden="true">*</span></label>
+      <input id="goal-name" type="text" maxlength="40" autocomplete="off" placeholder="Emergency fund"
+             aria-describedby="goal-name-error" required>
+      <p class="error" id="goal-name-error" role="alert"></p>
+    </div>
+    <div class="field">
+      <label class="field-label" for="goal-target">Target amount <span class="req" aria-hidden="true">*</span></label>
+      <div class="amount-wrap">
+        <span class="amount-prefix" id="goal-symbol" aria-hidden="true">₱</span>
+        <input id="goal-target" type="text" inputmode="decimal" autocomplete="off" maxlength="16"
+               placeholder="0.00" class="num" aria-describedby="goal-target-error">
+      </div>
+      <p class="help">Savings deposits from the month you create the goal onward count toward it.</p>
+      <p class="error" id="goal-target-error" role="alert"></p>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="ghost-btn" id="goal-cancel">Cancel</button>
+      <button type="button" class="ghost-btn danger" id="goal-remove" hidden>Remove goal</button>
+      <button type="button" class="submit-btn" id="goal-save">Save goal</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings-dialog" class="dialog" aria-labelledby="settings-title">
+  <form method="dialog" class="dialog-body">
+    <h2 id="settings-title" class="dialog-title">Settings</h2>
+    <div class="field">
+      <label class="field-label" for="currency-select">Currency</label>
+      <div class="select-wrap">
+        <select id="currency-select"></select>
+        <svg class="ico chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-down"></use></svg>
+      </div>
+      <p class="help">Switching currency changes the symbol only — your amounts stay exactly as they are.</p>
+    </div>
+    <div class="field">
+      <label class="field-label" for="datefmt-select">Date format</label>
+      <div class="select-wrap">
+        <select id="datefmt-select">
+          <option value="mdy">Dec 30, 2026 (month first)</option>
+          <option value="dmy">30 Dec 2026 (day first)</option>
+        </select>
+        <svg class="ico chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-down"></use></svg>
+      </div>
+      <p class="help">Used in the ledger and when reading dates from CSV files.</p>
+    </div>
+    <div class="dialog-actions">
+      <button type="submit" class="submit-btn" id="settings-done">Done</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title">
   <form method="dialog" class="dialog-body">

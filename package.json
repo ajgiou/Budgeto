@@ -1,0 +1,12 @@
+{
+  "name": "budgeto",
+  "private": true,
+  "description": "Dev-only test setup. The app itself (opened from index.html) has no dependencies and no build step.",
+  "scripts": {
+    "test": "node tests/unit.test.js && node tests/browser.test.js"
+  },
+  "devDependencies": {
+    "axe-core": "^4.14.1",
+    "playwright": "1.66.1"
+  }
+}
