@@ -223,6 +223,12 @@ ul { margin: 0; padding: 0; list-style: none; }
 .nav-link:hover { color: var(--accent); background: var(--accent-soft); }
 .nav-link[aria-current] { color: var(--accent); background: var(--accent-soft); }
 .nav-ico-close { display: none; }
+/* Wide screens show Add entry and Insights side by side, so one link covers both. */
+.nav-wide { display: none; }
+@media (min-width: 940px) {
+  .nav-narrow { display: none; }
+  .nav-wide { display: inline; }
+}
 .site-nav.is-open .nav-ico-menu { display: none; }
 .site-nav.is-open .nav-ico-close { display: block; }
 
